@@ -348,32 +348,12 @@ class RelationalLedgerDatabase {
     const wallets = Array.isArray(parsed?.wallets) ? parsed.wallets.map((wallet: any) => this.normalizeWallet(wallet)) : [];
     const transactions = Array.isArray(parsed?.transactions) ? parsed.transactions : [];
 
-    // Ensure all wallets / transactions have their corresponding user records to guarantee ledger integrity
-    const userIds = new Set(users.map((u: DBUser) => u.id));
-    for (const wallet of wallets) {
-      if (wallet.userId && !userIds.has(wallet.userId)) {
-        const userEmail = wallet.lockedToEmail || 'mlaframboisemm@gmail.com';
-        const recoveredUser: DBUser = {
-          id: wallet.userId,
-          name: 'Marcel Laframboise',
-          email: userEmail,
-          passwordHash: '',
-          salt: '',
-          twoFactorSecret: '',
-          twoFactorEnabled: false,
-          kycLevel: 3,
-          citizenship: 'CA',
-          identityLocked: true,
-          productionMode: wallet.productionMode || 'live',
-          blockchainLinked: wallet.blockchainLinked,
-          lockedToEmail: userEmail,
-          lockedAt: wallet.lockedAt || new Date().toISOString(),
-          kycFullName: 'Marcel Laframboise',
-          kycVerifiedAt: wallet.lockedAt || new Date().toISOString()
-        };
-        users.push(recoveredUser);
-        userIds.add(wallet.userId);
-      }
+    // Orphan wallet rows are preserved for forensic reconciliation, but never converted
+    // into invented user identities or given fabricated KYC/profile attributes.
+    const knownUserIds = new Set(users.map((u: DBUser) => u.id));
+    const orphanWalletCount = wallets.filter((wallet: DBWallet) => wallet.userId && !knownUserIds.has(wallet.userId)).length;
+    if (orphanWalletCount > 0) {
+      console.warn(`[LEDGER DATABASE] ${orphanWalletCount} wallet row(s) reference missing users; preserved without identity reconstruction.`);
     }
 
     return {
@@ -415,8 +395,10 @@ class RelationalLedgerDatabase {
     const kycLevelRaw = Number(process.env.BOOTSTRAP_ADMIN_KYC_LEVEL || 2);
     const lockExists = fs.existsSync(BOOTSTRAP_LOCK_FILE_PATH);
 
-    if (lockExists && process.env.NODE_ENV !== 'test') {
-      throw new Error('Bootstrap provisioning is locked. Remove src/db/bootstrap.lock only through approved disaster-recovery procedure.');
+    // A committed lock marker must not deadlock first-time provisioning when the durable ledger is empty.
+    // Existing user records remain protected: re-bootstrap is refused once any account exists.
+    if (lockExists && this.state.users.length > 0 && process.env.NODE_ENV !== 'test') {
+      throw new Error('Bootstrap provisioning is locked because account records already exist.');
     }
 
     if (!password || !totpSecret) {
@@ -503,34 +485,14 @@ class RelationalLedgerDatabase {
       return;
     }
 
-    let user = this.state.users.find(candidate =>
+    const user = this.state.users.find(candidate =>
       (configuredOwnerId && candidate.id === configuredOwnerId) ||
-      (configuredOwnerEmail && candidate.email.toLowerCase() === configuredOwnerEmail) ||
-      candidate.email.toLowerCase() === 'mlaframboisemm@gmail.com'
+      (configuredOwnerEmail && candidate.email.toLowerCase() === configuredOwnerEmail)
     );
 
     if (!user) {
-      const defaultOwner: DBUser = {
-        id: 'user_marcel_main',
-        name: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-        email: 'mlaframboisemm@gmail.com',
-        passwordHash: '',
-        salt: '',
-        twoFactorSecret: '',
-        twoFactorEnabled: true,
-        kycLevel: 3,
-        citizenship: 'CA',
-        identityLocked: true,
-        productionMode: 'live',
-        blockchainLinked: true,
-        lockedToEmail: 'mlaframboisemm@gmail.com',
-        lockedAt: new Date().toISOString(),
-        kycFullName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-        kycAddress: '500 King Street North, Waterloo, ON N2J 4C6',
-        kycVerifiedAt: new Date().toISOString()
-      };
-      this.state.users.push(defaultOwner);
-      user = defaultOwner;
+      console.warn('[LEDGER DATABASE] Configured owner identity does not match an existing account; refusing to fabricate an owner or KYC profile.');
+      return;
     }
 
     const userId = user.id;
@@ -564,26 +526,6 @@ class RelationalLedgerDatabase {
     }
 
     if (!this.state.bankAccounts) this.state.bankAccounts = [];
-    const hasManulife = this.state.bankAccounts.some(b => b.userId === userId && (b.bankName || '').includes('Manulife'));
-    if (!hasManulife) {
-      this.state.bankAccounts.push({
-        id: `bank-manulife-${userId}`,
-        userId,
-        accountName: 'Manulife Bank Primary Chequing (*5740)',
-        bankName: 'Manulife Bank of Canada',
-        accountType: 'Chequing',
-        transitNumber: '05012',
-        institutionNumber: '540',
-        routingNumber: '05012-540',
-        accountNumber: '1815740',
-        balance: 120450.00,
-        swiftCode: 'ROYCCAT2',
-        bankIdCode: '00300002',
-        intermediaryBankName: 'Royal Bank of Canada (MAIN BR-TORONTO 200 BAY ST)',
-        intermediaryCreditAccount: '1183326',
-        furtherCreditTo: 'MARCEL WILLIAM JOEY LAFRAMBOISE (Account #1815740)'
-      });
-    }
 
     this.save();
     console.warn(`[LEDGER DATABASE] Initialized owner profile without seeded balances or addresses for ${targetEmail}`);

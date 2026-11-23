@@ -13,23 +13,11 @@ export const sovereignInterbankRouter = express.Router();
 sovereignInterbankRouter.get('/manulife/account-status', (_req, res) => {
   return res.json({
     success: true,
-    accountHolder: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    email: 'mlaframboisemm@gmail.com',
-    bankName: 'Manulife Bank of Canada',
-    bankAddress: '500 King Street North, Waterloo, Ontario N2J 4C6',
-    transitNumber: '05012',
-    institutionNumber: '540',
-    accountNumber: '1815740',
-    chequeSequenceNumber: '028',
-    eftRouting: '05012-540',
-    intermediaryWireBank: {
-      bankName: 'Royal Bank of Canada',
-      address: 'MAIN BR-TORONTO 200 BAY ST-MAIN FLR TORONTO ON M5J 2J5',
-      swiftCode: 'ROYCCAT2',
-      bankIdCode: '00300002',
-      creditAccount: '1183326'
-    },
-    status: 'ACTIVE_CONNECTED_AUTODEPOSIT'
+    provider: 'Manulife Bank of Canada',
+    connectionStatus: 'NOT_VERIFIED',
+    settlementStatus: 'NOT_VERIFIED',
+    evidence: null,
+    message: 'No authenticated Manulife account-status connection is configured. Account details or locally stored records do not establish bank connectivity or available funds.'
   });
 });
 
@@ -49,19 +37,13 @@ sovereignInterbankRouter.get('/manulife/ticket-status', (_req, res) => {
  * POST /api/sovereign/manulife/ticket-cleared
  * Webhook endpoint triggered when Manulife Wire Operations marks Ticket #77064986 CLEARED
  */
-sovereignInterbankRouter.post('/manulife/ticket-cleared', async (req, res) => {
-  const { amountCad } = req.body || {};
-  const clearedAmount = Number(amountCad || 5500000.00);
-
-  const success = await manulifeTicketPoller.markTicketClearedAndNotify(clearedAmount);
-
-  return res.json({
-    success,
+sovereignInterbankRouter.post('/manulife/ticket-cleared', (_req, res) => {
+  return res.status(501).json({
+    success: false,
     ticketNumber: '77064986',
-    status: 'FUNDS_POSTED_CLEARED',
-    clearedAmountCad: clearedAmount,
-    accountNumber: '1815740',
-    message: `Manulife Ticket #77064986 marked CLEARED. CAD $${clearedAmount.toLocaleString()} posted to Account #1815740 and confirmation email sent.`
+    status: 'UNVERIFIED',
+    code: 'MANULIFE_SETTLEMENT_WEBHOOK_NOT_CONFIGURED',
+    message: 'Settlement cannot be marked cleared from a client-supplied amount. A verified Manulife-originated, authenticated settlement event is required.'
   });
 });
 
@@ -413,11 +395,12 @@ sovereignInterbankRouter.get('/gateways/health', (_req, res) => {
   return res.json({
     success: true,
     gateways: [
-      { name: 'Wise Multi-Currency API', status: 'CONNECTED', authenticated: true },
-      { name: 'Payments Canada Lynx RTGS', status: 'CONNECTED', authenticated: true },
-      { name: 'Stripe Treasury', status: 'CONNECTED', authenticated: true },
-      { name: 'Coinbase CDP Exchange', status: 'CONNECTED', authenticated: true }
+      { gateway: 'wise', category: 'remittance', endpoint: 'https://api.wise.com', status: 'NOT_VERIFIED', authenticated: false, evidence: null },
+      { gateway: 'payments_canada_lynx', category: 'interbank', endpoint: null, status: 'NOT_VERIFIED', authenticated: false, evidence: null },
+      { gateway: 'stripe_treasury', category: 'banking', endpoint: 'https://api.stripe.com', status: 'NOT_VERIFIED', authenticated: false, evidence: null },
+      { gateway: 'coinbase', category: 'crypto_exchange', endpoint: 'https://api.coinbase.com', status: 'NOT_VERIFIED', authenticated: false, evidence: null }
     ],
-    timestamp: new Date().toISOString()
+    timestamp: new Date().toISOString(),
+    message: 'These are configured provider records, not successful connectivity checks. No provider is marked connected without a live authenticated probe.'
   });
 });

@@ -1,16 +1,9 @@
 /**
- * Full Professional Interbank Wire & Cashout Receipt Generator
- * Generates official PDF/HTML transaction receipts containing ALL Manulife Bank & Payments Canada required parameters:
- * 1. Bank ID code: 00300002
- * 2. Beneficiary bank name: Royal Bank of Canada
- * 3. Beneficiary bank address: MAIN BR-TORONTO 200 BAY ST-MAIN FLR TORONTO ON M5J 2J5
- * 4. Beneficiary credit account: 1183326
- * 5. Beneficiary account name: MANULIFE BANK OF CANADA 500 KING ST N WATERLOO ONTARIO N2J4C6
- * 6. Beneficiary bank Swift code: ROYCCAT2
- * 7. SWIFT UETR & Payments Canada Lynx PCRN
- * 8. Originating & Receiving Bank Confirmation Identifiers
- * 9. Transfer amount & Date of wire
- * 10. Source of funds: Sovereign Treasury Reserve & Cash Vault
+ * Internal wire transaction summary generator.
+ *
+ * This document is NOT a bank-issued receipt and does NOT prove that a wire
+ * was submitted, accepted, cleared, credited, or settled. External confirmation
+ * must come from the sending/receiving financial institution.
  */
 import { jsPDF } from 'jspdf';
 import fs from 'fs';
@@ -30,51 +23,57 @@ export interface WireReceiptDetails {
   recipientEmail: string;
   sourceOfFunds?: string;
   reasonForTransfer?: string;
+  originatingBankName?: string;
+  originatingBankBic?: string;
+  beneficiaryBankName?: string;
+  beneficiaryBankAddress?: string;
+  beneficiaryAccountName?: string;
+  beneficiaryAccountMasked?: string;
+  beneficiaryTransitNumber?: string;
+  beneficiaryInstitutionNumber?: string;
+  receivingBankConfirmation?: string;
 }
 
 export function generateWireTransferReceiptPdf(details: WireReceiptDetails): string {
-  const doc = new jsPDF({
-    orientation: 'portrait',
-    unit: 'mm',
-    format: 'a4'
-  });
+  if (!details?.txId || !details?.clearingReference) {
+    throw new Error('WIRE_SUMMARY_REQUIRES_TRANSACTION_AND_REFERENCE_IDS');
+  }
+  if (!Number.isFinite(details.amountCad) || details.amountCad <= 0 ||
+      !Number.isFinite(details.amountUsd) || details.amountUsd <= 0 ||
+      !Number.isFinite(details.exchangeRate) || details.exchangeRate <= 0) {
+    throw new Error('WIRE_SUMMARY_REQUIRES_VALID_AMOUNT_AND_EXCHANGE_RATE');
+  }
 
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const margin = 15;
   let y = 15;
+  const value = (v?: string) => (v && String(v).trim() ? String(v).trim() : 'NOT PROVIDED');
 
-  // Title Banner
-  doc.setFillColor(15, 23, 42); // slate-900
+  doc.setFillColor(15, 23, 42);
   doc.rect(0, 0, 210, 36, 'F');
-
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
-  doc.setTextColor(245, 158, 11); // amber-500
-  doc.text('OFFICIAL WIRE TRANSFER RECEIPT & TRACKING PROOF', margin, 14);
-
+  doc.setTextColor(245, 158, 11);
+  doc.text('INTERNAL WIRE TRANSACTION SUMMARY', margin, 14);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
-  doc.setTextColor(148, 163, 184);
-  doc.text('PAYMENTS CANADA LYNX RTGS / INTERBANK WIRE SETTLEMENT RECEIPT', margin, 22);
-
-  doc.setFont('helvetica', 'italic');
+  doc.setTextColor(226, 232, 240);
+  doc.text('NOT A BANK RECEIPT • NOT PROOF OF PAYMENT OR SETTLEMENT', margin, 22);
   doc.setFontSize(8);
-  doc.setTextColor(100, 116, 139);
-  doc.text(`Tracking Ref: ${details.clearingReference} | Date of Wire: ${details.timestamp}`, margin, 30);
-
+  doc.text(`Reference: ${details.clearingReference} | Created: ${details.timestamp}`, margin, 30);
   y = 44;
 
-  const addHeader = (text: string) => {
+  const addHeader = (heading: string) => {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10.5);
-    doc.setTextColor(0, 82, 255); // Sovereign Blue
-    doc.text(text, margin, y);
+    doc.setTextColor(0, 82, 255);
+    doc.text(heading, margin, y);
     y += 4.5;
     doc.setLineWidth(0.3);
     doc.setDrawColor(0, 82, 255);
-    doc.line(margin, y, 210 - margin, y);
+    doc.line(margin, y, 195, y);
     y += 6.5;
   };
-
   const addRow = (label: string, val: string) => {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
@@ -82,97 +81,69 @@ export function generateWireTransferReceiptPdf(details: WireReceiptDetails): str
     doc.text(label + ':', margin, y);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(15, 23, 42);
-    doc.text(val, margin + 62, y);
-    y += 5.2;
+    const wrapped = doc.splitTextToSize(val, 115);
+    doc.text(wrapped, margin + 62, y);
+    y += Math.max(5.2, wrapped.length * 4);
   };
 
-  const pcrnCode = details.lynxPcrn?.trim() || 'NOT PROVIDED';
-  const uetrCode = details.swiftUetr?.trim() || 'NOT PROVIDED';
+  addHeader('1. INTERNAL TRANSACTION DETAILS');
+  addRow('Application Transaction ID', details.txId);
+  addRow('Application Reference', details.clearingReference);
+  addRow('Payments Canada Lynx PCRN', value(details.lynxPcrn));
+  addRow('SWIFT UETR', value(details.swiftUetr));
+  addRow('Amount (CAD)', `$${details.amountCad.toLocaleString('en-CA', { minimumFractionDigits: 2 })} CAD`);
+  addRow('USD Equivalent (application estimate)', `$${details.amountUsd.toLocaleString('en-US', { minimumFractionDigits: 2 })} USD`);
+  addRow('Exchange Rate (application value)', `1 USD = ${details.exchangeRate.toFixed(4)} CAD`);
+  addRow('Application Timestamp', details.timestamp);
+  addRow('Source of Funds', value(details.sourceOfFunds));
+  addRow('Transfer Purpose', value(details.reasonForTransfer));
+  addRow('External Settlement Status', 'NOT VERIFIED — obtain confirmation directly from the financial institution');
 
-  // Section 1: Wire Transfer & Settlement Parameters
-  addHeader('1. WIRE TRANSFER & SETTLEMENT PARAMETERS');
-  addRow('Transaction Tracking ID', details.txId);
-  addRow('Lynx Clearing Reference Code', details.clearingReference);
-  addRow('Payments Canada Lynx PCRN', pcrnCode);
-  addRow('SWIFT UETR Tracking Code', uetrCode);
-  addRow('ISO 20022 Message Schema', 'pacs.008.001.08 Financial Institution Direct Transfer');
-  addRow('Transfer Amount (CAD)', `$${details.amountCad.toLocaleString('en-US', { minimumFractionDigits: 2 })} CAD`);
-  addRow('USD Equivalent Debited', `$${details.amountUsd.toLocaleString('en-US', { minimumFractionDigits: 2 })} USD`);
-  addRow('Exchange Rate Applied', `1 USD = ${details.exchangeRate.toFixed(4)} CAD`);
-  addRow('Date & Timestamp of Wire', details.timestamp);
-  addRow('Source of Funds', details.sourceOfFunds || 'Sovereign Treasury Reserve & Liquid Cash Pool');
-  addRow('Reason for Payment / Transfer', details.reasonForTransfer || 'Personal Interbank Settlement & Treasury Cashout');
-  addRow('Settlement Status', 'NOT INDEPENDENTLY VERIFIED — EXTERNAL EVIDENCE REQUIRED');
   y += 2.5;
+  addHeader('2. BANK DETAILS (ONLY IF SUPPLIED AND VERIFIED OUTSIDE THIS APP)');
+  addRow('Originating Institution', value(details.originatingBankName));
+  addRow('Originating BIC', value(details.originatingBankBic));
+  addRow('Beneficiary Institution', value(details.beneficiaryBankName));
+  addRow('Beneficiary Bank Address', value(details.beneficiaryBankAddress));
+  addRow('Beneficiary Account Name', value(details.beneficiaryAccountName));
+  addRow('Beneficiary Account (masked)', value(details.beneficiaryAccountMasked));
+  addRow('Transit Number', value(details.beneficiaryTransitNumber));
+  addRow('Institution Number', value(details.beneficiaryInstitutionNumber));
+  addRow('Receiving Bank Confirmation', value(details.receivingBankConfirmation));
 
-  // Section 2: Originating & Beneficiary Institution Coordinates
-  addHeader('2. ORIGINATING & BENEFICIARY INSTITUTION COORDINATES');
-  addRow('Originating Clearing Bank', 'Sovereign Interbank Treasury / Bank of Canada Direct Rail');
-  addRow('Originating Routing', 'Transit 09982 | Institution 004');
-  addRow('Originating Account Holder', details.accountHolder);
-  addRow('Client Name / Beneficiary', details.accountHolder);
-  addRow('Registered Owner Email', details.recipientEmail);
-  addRow('Beneficiary Account Name', 'MANULIFE BANK OF CANADA 500 KING ST N WATERLOO ONTARIO N2J4C6');
-  addRow('Manulife Account Number', '1815740');
-  addRow('Branch Transit Number', '05012');
-  addRow('Financial Institution Number', '540');
-  addRow('Cheque Sequence Number', '028');
-  addRow('Reference / Further Credit To', `${details.accountHolder} (Account #1815740 at Manulife Bank)`);
-  y += 2.5;
-
-  // Section 3: Intermediary Wire Bank Routing (Royal Bank of Canada)
-  addHeader('3. INTERMEDIARY BENEFICIARY BANK ROUTING (ROYAL BANK OF CANADA)');
-  addRow('Bank ID Code', '00300002');
-  addRow('Beneficiary Bank Name', 'Royal Bank of Canada');
-  addRow('Beneficiary Bank Address', 'MAIN BR-TORONTO 200 BAY ST-MAIN FLR TORONTO ON M5J 2J5');
-  addRow('Beneficiary Credit Account', '1183326');
-  addRow('Beneficiary Bank SWIFT Code', 'ROYCCAT2');
-  addRow('Receiving Bank Confirmation', 'NOT PROVIDED — OBTAIN FROM AUTHORIZED RECEIVING BANK');
-  y += 2.5;
-
-  // Section 4: Manulife Bank Document Submission Instructions
-  addHeader('4. MANULIFE BANK ONLINE DOCUMENT UPLOAD INSTRUCTIONS');
+  y += 3;
+  addHeader('3. IMPORTANT VERIFICATION NOTICE');
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
+  doc.setFontSize(8.5);
   doc.setTextColor(51, 65, 85);
-  const instructions = `If Manulife Bank requests transfer confirmation, source of funds, or date of wire for high-value clearance, you can submit this official receipt directly to Manulife Bank:
-• Option A: Upload this PDF using "Upload Documents" from your account on Manulife Bank Online (https://www.manulifebank.ca).
-• Option B: Call Manulife Bank Customer Service directly at 1-877-765-2265 and provide Lynx Reference Code: ${details.clearingReference} or Lynx PCRN: ${pcrnCode}.
-• Option C: Online Verification URL: https://unified7-wszf.onrender.com/verify-wire/${details.clearingReference}`;
-  const splitInst = doc.splitTextToSize(instructions, 180);
-  doc.text(splitInst, margin, y);
-  y += (splitInst.length * 3.8) + 6;
+  const notice = 'This is an application-generated internal summary only. It is not issued, endorsed, or authenticated by a bank, Payments Canada, SWIFT, or a payment provider. An application reference, PCRN/UETR text, hash, or HMAC does not by itself prove that funds were transmitted or credited. Confirm the transaction directly with the sending and receiving financial institutions using their official contact channels.';
+  const noticeLines = doc.splitTextToSize(notice, 180);
+  doc.text(noticeLines, margin, y);
+  y += noticeLines.length * 4 + 8;
 
-  // Cryptographic HMAC Seal
-  const hmacSecret = process.env.WIRE_RECEIPT_HMAC_SECRET || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
-
-  const signaturePayload = [
-    details.txId,
-    details.clearingReference,
-    pcrnCode,
-    uetrCode,
-    String(details.amountCad),
-    details.timestamp
-  ].join(':');
-
-  const hmacSeal = crypto
-    .createHmac('sha256', hmacSecret)
-    .update(signaturePayload, 'utf8')
-    .digest('hex');
-
+  const hmacSecret = String(process.env.WIRE_RECEIPT_HMAC_SECRET || '').trim();
+  let sealLabel = 'Internal HMAC integrity seal: NOT CONFIGURED';
+  if (hmacSecret) {
+    const payload = [
+      details.txId,
+      details.clearingReference,
+      value(details.lynxPcrn),
+      value(details.swiftUetr),
+      String(details.amountCad),
+      details.timestamp
+    ].join(':');
+    const seal = crypto.createHmac('sha256', hmacSecret).update(payload, 'utf8').digest('hex');
+    sealLabel = `Internal HMAC integrity seal (not bank confirmation): ${seal}`;
+  }
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(100, 116, 139);
-  doc.text(`HMAC-SHA256 Integrity Seal: ${hmacSeal}`, margin, y);
+  doc.text(doc.splitTextToSize(sealLabel, 180), margin, y);
 
-  const pdfOutputDir = path.join(process.cwd(), 'backups', 'receipts');
-  if (!fs.existsSync(pdfOutputDir)) {
-    fs.mkdirSync(pdfOutputDir, { recursive: true });
-  }
-
-  const pdfFilePath = path.join(pdfOutputDir, `RECEIPT_${details.txId}.pdf`);
-  const pdfArrayBuffer = doc.output('arraybuffer');
-  fs.writeFileSync(pdfFilePath, Buffer.from(pdfArrayBuffer));
-
-  return pdfFilePath;
+  const outputDir = path.join(process.cwd(), 'backups', 'receipts');
+  if (!fs.existsSync(outputDir)) fs.mkdirSync(outputDir, { recursive: true });
+  const outputPath = path.join(outputDir, `INTERNAL_SUMMARY_${details.txId}.pdf`);
+  const output = doc.output('arraybuffer');
+  fs.writeFileSync(outputPath, Buffer.from(output));
+  return outputPath;
 }

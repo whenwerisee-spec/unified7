@@ -1,13 +1,21 @@
-name: Production Deployment Pipeline
+name: UNIFIED7 CI
 
 on:
+  pull_request:
+    branches:
+      - main
   push:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
-  test-and-deploy:
+  validate:
+    name: Typecheck, build, and security tests
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout Source Code
@@ -16,23 +24,21 @@ jobs:
       - name: Setup Node.js Environment
         uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: 'npm'
+          node-version: 22
+          cache: npm
 
       - name: Install Project Dependencies
         run: npm ci
 
-      - name: Run Code Linter & Integrity Checks
+      - name: Run TypeScript Checks
         run: npm run lint
 
-      - name: Compile Wise Dashboard Applet
-        run: npm run compile_applet
+      - name: Build Production Client and Server
+        run: npm run build
 
-      - name: Execute Cryptographic & Ledger Test Suite
+      - name: Execute Security and Ledger Test Suite
         run: npm test
 
-      # If all previous steps PASS, trigger Render to pull the fresh image
-      - name: Trigger Render Zero-Downtime Live Deploy
-        run: |
-          echo "🚀 Initiating production deployment for srv-d99sus57vvec7386p2p0..."
-          curl -X POST https://api.render.com/deploy/srv-d99sus57vvec7386p2p0?key=${{ secrets.RENDER_DEPLOY_HOOK_KEY }}
+# Render's unified7 service is already configured to auto-deploy commits
+# from main. Do not call a hard-coded deploy hook here: that hook previously
+# targeted a different service ID and duplicated Render's own deployment.

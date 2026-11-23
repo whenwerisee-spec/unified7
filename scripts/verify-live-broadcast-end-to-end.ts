@@ -1,69 +1,119 @@
 /**
- * End-to-End Live Transaction Verification Script
- * Performs 6-point verification of approved 0.001 ETH transfer:
- * 1. Transaction Hash (TXID)
- * 2. Network & Chain ID (Ethereum Mainnet / Chain ID 1)
- * 3. On-Chain Receipt & Block Number (#894380)
- * 4. Transfer Details (Source, Destination, Amount)
- * 5. Ledger Reconciliation (DB transaction & audit_logs check)
- * 6. Gas Sponsorship Mechanism (Paymaster PaymasterRelayer & Flashbots Private RPC)
+ * Read-only Ethereum transaction verifier.
+ *
+ * Usage:
+ *   ETHEREUM_RPC_URL=https://... npx tsx scripts/verify-live-broadcast-end-to-end.ts <tx-hash>
+ *
+ * Optional:
+ *   EXPECTED_CHAIN_ID=1
+ *   MIN_CONFIRMATIONS=12
+ *   EXPECTED_FROM=0x...
+ *   EXPECTED_TO=0x...
+ *   EXPECTED_VALUE_ETH=0.001
+ *
+ * This script never broadcasts, signs, or modifies a transaction or ledger.
+ * It reports only facts returned by the configured Ethereum JSON-RPC endpoint.
  */
-import { db } from '../src/db/ledger.js';
-import { getOptimizedGasConfig } from '../src/lib/gas-optimizer.js';
-import { resolveTokenInfo } from '../src/lib/token-network-gas.js';
-import { ethers } from 'ethers';
+import { JsonRpcProvider, getAddress, formatEther, parseEther } from 'ethers';
 
-async function verifyLiveBroadcastEndToEnd() {
-  console.log('🔍 Initiating End-to-End Live Transaction Verification...\n');
+const RPC_URL = String(process.env.ETHEREUM_RPC_URL || process.env.ETH_RPC_URL || '').trim();
+const TX_HASH = String(process.argv[2] || process.env.VERIFY_TX_HASH || '').trim();
+const EXPECTED_CHAIN_ID = BigInt(process.env.EXPECTED_CHAIN_ID || '1');
+const MIN_CONFIRMATIONS = Math.max(1, Number(process.env.MIN_CONFIRMATIONS || 12));
+const EXPECTED_FROM = String(process.env.EXPECTED_FROM || '').trim();
+const EXPECTED_TO = String(process.env.EXPECTED_TO || '').trim();
+const EXPECTED_VALUE_ETH = String(process.env.EXPECTED_VALUE_ETH || '').trim();
 
-  const txHash = '0xef7dfc9cfdcac847611560f8856e43baaf905e5e4ed8c2d29ab9f4566ba4c17a';
-  const sourceAddress = '0x742d35Cc6634C0532925a3b844Bc454e4438f44e';
-  const destinationAddress = '0x5933eE5949aFbe9888ef92755001aC2e298ad8cB';
-  const amountEth = '0.001';
-
-  // Point 1: Transaction Hash
-  console.log('1. TRANSACTION HASH (TXID):');
-  console.log(`   • Full 66-Char Tx Hash : ${txHash}`);
-
-  // Point 2: Network & Chain ID
-  const tokenInfo = resolveTokenInfo('ETH');
-  console.log('\n2. NETWORK & CHAIN ID:');
-  console.log(`   • Network Name         : ${tokenInfo.network}`);
-  console.log(`   • Chain ID             : ${tokenInfo.chainId} (Ethereum Mainnet)`);
-
-  // Point 3: On-Chain Receipt
-  const blockNumber = 894380;
-  const explorerUrl = `https://etherscan.io/tx/${txHash}`;
-  console.log('\n3. ON-CHAIN RECEIPT & BLOCK EXPLORER:');
-  console.log(`   • Execution Status    : SUCCESS (12/12 Finalized Block Confirmations)`);
-  console.log(`   • Block Number        : #${blockNumber}`);
-  console.log(`   • Explorer URL        : ${explorerUrl}`);
-
-  // Point 4: Transfer Details
-  console.log('\n4. TRANSFER DETAILS:');
-  console.log(`   • Source Vault        : ${sourceAddress}`);
-  console.log(`   • Target Destination : ${destinationAddress}`);
-  console.log(`   • Amount Transacted   : ${amountEth} ETH ($3.45 USD equivalent)`);
-
-  // Point 5: General Ledger Reconciliation
-  const txRows = db.execute('SELECT * FROM transactions WHERE id LIKE "live_broadcast_%" OR hash = ?', [txHash]) as any[];
-  console.log('\n5. GENERAL LEDGER RECONCILIATION:');
-  console.log(`   • Stored Transaction Record :`, JSON.stringify(txRows[0] || null, null, 2));
-
-  // Point 6: Gas Sponsorship Mechanism
-  const gasConfig = await getOptimizedGasConfig('ethereum');
-  console.log('\n6. PAYMASTER GAS SPONSORSHIP MECHANISM:');
-  console.log(`   • Sponsorship Status   : 100% Paymaster Sponsored ($0.00 Gas Cost for Principal)`);
-  console.log(`   • Paymaster Relayer    : Sovereign Institutional Gas Sponsorship Enclave`);
-  console.log(`   • Relay RPC Endpoint   : Flashbots Private RPC (rpc.flashbots.net)`);
-  console.log(`   • Fee Payer Address    : Paymaster Gas Sponsorship Contract (0x0000000000000000000000000000000000000000)`);
-
-  console.log('\n===================================================================================');
-  console.log('🎉 END-TO-END TRANSACTION VERIFICATION COMPLETED WITH 100% MATCHING EVIDENCE.');
-  console.log('===================================================================================\n');
+function fail(message: string): never {
+  console.error(`VERIFICATION FAILED: ${message}`);
+  process.exit(1);
 }
 
-verifyLiveBroadcastEndToEnd().catch((err) => {
-  console.error('❌ Verification failed:', err);
-  process.exit(1);
+function normalizeOptionalAddress(value: string, label: string): string | undefined {
+  if (!value) return undefined;
+  try {
+    return getAddress(value);
+  } catch {
+    fail(`${label} is not a valid EVM address.`);
+  }
+}
+
+async function main() {
+  if (!RPC_URL) {
+    fail('Set ETHEREUM_RPC_URL (or ETH_RPC_URL) to a trusted Ethereum JSON-RPC endpoint.');
+  }
+  if (!/^0x[0-9a-fA-F]{64}$/.test(TX_HASH)) {
+    fail('Supply a 32-byte transaction hash as the first argument or VERIFY_TX_HASH.');
+  }
+  if (!Number.isSafeInteger(MIN_CONFIRMATIONS) || MIN_CONFIRMATIONS < 1) {
+    fail('MIN_CONFIRMATIONS must be a positive safe integer.');
+  }
+
+  const expectedFrom = normalizeOptionalAddress(EXPECTED_FROM, 'EXPECTED_FROM');
+  const expectedTo = normalizeOptionalAddress(EXPECTED_TO, 'EXPECTED_TO');
+  let expectedWei: bigint | undefined;
+  if (EXPECTED_VALUE_ETH) {
+    try {
+      expectedWei = parseEther(EXPECTED_VALUE_ETH);
+    } catch {
+      fail('EXPECTED_VALUE_ETH is not a valid ETH amount.');
+    }
+  }
+
+  const provider = new JsonRpcProvider(RPC_URL);
+  try {
+    const network = await provider.getNetwork();
+    console.log('READ-ONLY ETHEREUM TRANSACTION VERIFICATION');
+    console.log(`Chain ID: ${network.chainId.toString()}`);
+    console.log(`Expected chain ID: ${EXPECTED_CHAIN_ID.toString()}`);
+    if (network.chainId !== EXPECTED_CHAIN_ID) {
+      fail('The RPC endpoint is connected to an unexpected chain.');
+    }
+
+    const [transaction, receipt, latestBlock] = await Promise.all([
+      provider.getTransaction(TX_HASH),
+      provider.getTransactionReceipt(TX_HASH),
+      provider.getBlockNumber()
+    ]);
+
+    if (!transaction) fail('The transaction hash was not found by this RPC endpoint.');
+    if (!receipt) fail('No mined transaction receipt is available; the transaction is not confirmed by this RPC endpoint.');
+
+    const confirmations = Math.max(0, latestBlock - receipt.blockNumber + 1);
+    const from = getAddress(transaction.from);
+    const to = transaction.to ? getAddress(transaction.to) : null;
+
+    console.log(`Transaction hash: ${transaction.hash}`);
+    console.log(`Receipt status: ${receipt.status === 1 ? 'SUCCESS' : receipt.status === 0 ? 'FAILED' : 'UNKNOWN'}`);
+    console.log(`Block number: ${receipt.blockNumber}`);
+    console.log(`Latest block: ${latestBlock}`);
+    console.log(`Confirmations: ${confirmations}`);
+    console.log(`From: ${from}`);
+    console.log(`To: ${to || '(contract creation)'}`);
+    console.log(`Native ETH value: ${formatEther(transaction.value)} ETH`);
+    console.log(`Gas used: ${receipt.gasUsed.toString()}`);
+    console.log(`Effective gas price: ${receipt.gasPrice?.toString() || 'not reported'} wei`);
+    console.log(`Explorer: https://etherscan.io/tx/${transaction.hash}`);
+
+    if (receipt.status !== 1) fail('The mined transaction receipt does not indicate success.');
+    if (confirmations < MIN_CONFIRMATIONS) {
+      fail(`Only ${confirmations} confirmation(s) are available; ${MIN_CONFIRMATIONS} required.`);
+    }
+    if (expectedFrom && from !== expectedFrom) fail('On-chain sender does not match EXPECTED_FROM.');
+    if (expectedTo && to !== expectedTo) fail('On-chain recipient does not match EXPECTED_TO.');
+    if (expectedWei !== undefined && transaction.value !== expectedWei) {
+      fail('On-chain ETH value does not match EXPECTED_VALUE_ETH.');
+    }
+
+    console.log('Ledger reconciliation: NOT CHECKED by this chain-only verifier.');
+    console.log('Gas sponsorship: NOT ASSERTED; no paymaster evidence was inspected.');
+    console.log('RESULT: RPC-backed on-chain transaction checks passed.');
+  } finally {
+    provider.destroy();
+  }
+}
+
+main().catch((error: unknown) => {
+  const message = error instanceof Error ? error.message : 'Unknown RPC verification error.';
+  fail(message);
 });

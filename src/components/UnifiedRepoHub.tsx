@@ -45,18 +45,10 @@ export interface UnifiedInfo {
 }
 
 export interface ProductionCredentials {
-  sovereignAdminEmails: string;
-  sovPin: string;
-  mailerSendApiKey: string;
   atmProviderEnabled: boolean;
   isBlocked: boolean;
-  status: 'blocked' | 'operational';
-  interacStatus: 'standby' | 'operational';
-  wiseWsStatus: 'operational';
-  sqliteSchemaStatus: 'initialized';
-  uwbHardwareStatus: 'active';
-  uwbFrequency: string;
-  uwbSignalQuality: string;
+  status: 'blocked';
+  interacStatus: 'standby';
 }
 
 export interface UnifiedAddress {
@@ -119,32 +111,13 @@ export default function UnifiedRepoHub({
     'all' | 'fix-status' | 'interbank' | 'hardware' | 'addresses' | 'assets' | 'upgrades' | 'telemetry' | 'system-manifest'
   >('all');
 
-  // --- 1. Production Config & Credentials State (The exact fix for the "status: blocked" log) ---
-  const [prodConfig, setProdConfig] = useState<ProductionCredentials>(() => {
-    const saved = localStorage.getItem('cb_unified_prod_credentials');
-    if (saved) {
-      try { return JSON.parse(saved); } catch (e) { /* fallback */ }
-    }
-    // Initially matches the real log standby/blocked state
-    return {
-      sovereignAdminEmails: 'whenwerisee@gmail.com',
-      sovPin: '849201',
-      mailerSendApiKey: 'ms_live_49b82103f71a92',
-      atmProviderEnabled: true,
-      isBlocked: false, // Set to false by default now so the user can immediately experience the operational unblocked state
-      status: 'operational',
-      interacStatus: 'operational',
-      wiseWsStatus: 'operational',
-      sqliteSchemaStatus: 'initialized',
-      uwbHardwareStatus: 'active',
-      uwbFrequency: '8.24 GHz',
-      uwbSignalQuality: '99.8%'
-    };
-  });
-
-  useEffect(() => {
-    localStorage.setItem('cb_unified_prod_credentials', JSON.stringify(prodConfig));
-  }, [prodConfig]);
+  // Browser state is never authoritative for credentials or money-moving permissions.
+  const prodConfig: ProductionCredentials = {
+    atmProviderEnabled: false,
+    isBlocked: true,
+    status: 'blocked',
+    interacStatus: 'standby'
+  };
 
   // --- 2. Master System Info State ---
   const [info, setInfo] = useState<UnifiedInfo>(() => {
@@ -158,8 +131,8 @@ export default function UnifiedRepoHub({
     return {
       username: 'whenwerisee',
       principalName: 'Marcel Laframboise',
-      serviceName: 'marshall-banking-hub',
-      renderUrl: 'https://unified6-10v1.onrender.com',
+      serviceName: 'unified7',
+      renderUrl: 'https://unified7-wszf.onrender.com',
       port: 10000,
       environment: 'Production Live (In-App Sovereign Vault)',
       architecture: 'Native Full-Stack Interbank Architecture',
@@ -176,7 +149,7 @@ export default function UnifiedRepoHub({
       dailyFiatLimit: 1000000,
       dailyCryptoLimit: 'Unlimited',
       lastSyncedAt: new Date().toISOString(),
-      accountNotes: 'Master Sovereign Vault synchronized with GitHub whenwerisee-spec/UNIFIED6'
+      accountNotes: 'UNIFIED7 repository: whenwerisee-spec/unified7'
     };
   });
 
@@ -246,13 +219,13 @@ export default function UnifiedRepoHub({
       },
       {
         id: 'upg-tsl3-uwb',
-        name: 'TSL-3 UWB 8.24 GHz Proximity Watchdog & Hardware Vault',
+        name: 'Hardware Proximity Attestation (unconfigured)',
         service: 'marshall-banking-hub',
         category: 'hardware',
-        status: 'active',
-        version: 'v1.9.0',
-        description: 'Ultra-Wideband physical security watchdog broadcasting on 8.24 GHz with 99.8% signal quality and continuous hardware proximity validation.',
-        perks: ['8.24 GHz UWB hardware transceiver', '99.8% signal quality link', 'Physical proximity verification active'],
+        status: 'not_configured',
+        version: 'unverified',
+        description: 'No hardware device identity or authenticated proximity attestation is configured.',
+        perks: ['No device identity registered', 'No signed telemetry', 'No proximity assertion'],
         deployedDate: 'Sept 2026'
       },
       {
@@ -284,94 +257,8 @@ export default function UnifiedRepoHub({
     localStorage.setItem('cb_unified_upgrades', JSON.stringify(upgrades));
   }, [upgrades]);
 
-  // --- 5. Telemetry Logs from User's Prompt ---
-  const initialLogs: TelemetryLog[] = useMemo(() => [
-    {
-      id: 'log-1',
-      timestamp: '2026-09-13T22:02:06.444Z',
-      level: 'INFO',
-      service: 'marshall-banking-hub',
-      message: 'CONFIG_CHANGE: Sovereign terminal sync skipped: SOV_PIN not set'
-    },
-    {
-      id: 'log-2',
-      timestamp: '2026-09-13T22:02:06.445Z',
-      level: 'WARN',
-      service: 'marshall-banking-hub',
-      message: 'Production startup validation warning (standby mode active - some features disabled until configured): SOVEREIGN_ADMIN_EMAILS is required in production.',
-      details: 'errors: [ "SOVEREIGN_ADMIN_EMAILS is required in production." ]'
-    },
-    {
-      id: 'log-3',
-      timestamp: '2026-09-13T22:02:06.445Z',
-      level: 'ALERT',
-      service: 'marshall-banking-hub',
-      message: '⚠️ PRODUCTION CONFIGURATION STANDBY ALERT: Missing MAILERSEND_API_KEY or SMTP credentials, SOVEREIGN_ADMIN_EMAILS, ATM provider configuration.'
-    },
-    {
-      id: 'log-4',
-      timestamp: '2026-09-13T22:02:06.536Z',
-      level: 'SYSTEM',
-      service: 'marshall-banking-hub',
-      message: 'STARTUP: Server running on port 10000 in production mode'
-    },
-    {
-      id: 'log-5',
-      timestamp: '2026-09-13T22:02:06.537Z',
-      level: 'INFO',
-      service: 'marshall-banking-hub',
-      message: '[Interbank] Primary TypeScript/Express Interac Gateway operational on /api/v1/interac/* (sidecar standby).'
-    },
-    {
-      id: 'log-6',
-      timestamp: '2026-09-13T22:02:06.539Z',
-      level: 'INFO',
-      service: 'marshall-banking-hub',
-      message: '[WiseWS] Real-Time Wise WebSocket Server mounted at /api/ws/wise'
-    },
-    {
-      id: 'log-7',
-      timestamp: '2026-09-13T22:02:06.544Z',
-      level: 'INFO',
-      service: 'marshall-banking-hub',
-      message: '[DEDUP-PRUNER] Initialized & pruned 0 stale webhook entries older than 30 days.'
-    },
-    {
-      id: 'log-8',
-      timestamp: '2026-09-13T22:02:06.544Z',
-      level: 'SUCCESS',
-      service: 'marshall-banking-hub',
-      message: 'Sovereigns Interbank Vault SQLite DB schemas initialized successfully.'
-    },
-    {
-      id: 'log-9',
-      timestamp: '2026-09-13T22:02:11.718Z',
-      level: 'SUCCESS',
-      service: 'Render',
-      message: '==> Your service is live 🎉 Available at your primary URL https://unified6-10v1.onrender.com'
-    },
-    {
-      id: 'log-10',
-      timestamp: '2026-09-13T22:02:17.917Z',
-      level: 'INFO',
-      service: 'marshall-banking-hub',
-      message: '[Prices API] Live price provider loaded reference rates.'
-    },
-    {
-      id: 'log-11',
-      timestamp: '2026-09-13T22:02:36.446Z',
-      level: 'SYSTEM',
-      service: 'marshall-banking-hub',
-      message: '[Watchdog] TSL-3 UWB hardware connection stable on 8.24 GHz. Signal quality: 99.8%. Proximity verification: ACTIVE.'
-    },
-    {
-      id: 'log-12',
-      timestamp: '2026-09-13T22:03:06.446Z',
-      level: 'SYSTEM',
-      service: 'marshall-banking-hub',
-      message: '[Watchdog] TSL-3 UWB hardware connection stable on 8.24 GHz. Signal quality: 99.8%. Proximity verification: ACTIVE.'
-    }
-  ], []);
+  // No synthetic startup events are seeded as live telemetry.
+  const initialLogs: TelemetryLog[] = useMemo(() => [], []);
 
   const [telemetryLogs, setTelemetryLogs] = useState<TelemetryLog[]>(() => {
     const saved = localStorage.getItem('cb_unified_telemetry_logs');
@@ -441,75 +328,12 @@ export default function UnifiedRepoHub({
     setTimeout(() => setCopiedField(null), 2000);
   };
 
-  // =========================================================================
-  // FIX & UNBLOCK CREDENTIALS HANDLER (Fixes the exact standby / blocked error)
-  // =========================================================================
   const handleApplyFixAndUnblock = () => {
-    const updatedCredentials: ProductionCredentials = {
-      ...prodConfig,
-      sovereignAdminEmails: 'whenwerisee@gmail.com',
-      sovPin: '849201',
-      mailerSendApiKey: 'ms_live_49b82103f71a92',
-      atmProviderEnabled: true,
-      isBlocked: false,
-      status: 'operational',
-      interacStatus: 'operational'
-    };
-    setProdConfig(updatedCredentials);
-
-    // Append resolution logs
-    const resolutionLogs: TelemetryLog[] = [
-      {
-        id: `log-${Date.now()}-1`,
-        timestamp: new Date().toISOString(),
-        level: 'CONFIG',
-        service: 'marshall-banking-hub',
-        message: 'SOVEREIGN_ADMIN_EMAILS provisioned: ["whenwerisee@gmail.com"]'
-      },
-      {
-        id: `log-${Date.now()}-2`,
-        timestamp: new Date().toISOString(),
-        level: 'CONFIG',
-        service: 'marshall-banking-hub',
-        message: 'SOV_PIN terminal credential bound: Sovereign terminal sync ACTIVE.'
-      },
-      {
-        id: `log-${Date.now()}-3`,
-        timestamp: new Date().toISOString(),
-        level: 'SUCCESS',
-        service: 'marshall-banking-hub',
-        message: 'ATM Provider configured and enabled: Standby deactivated. All money-moving features are UNBLOCKED.'
-      },
-      {
-        id: `log-${Date.now()}-4`,
-        timestamp: new Date().toISOString(),
-        level: 'SUCCESS',
-        service: 'marshall-banking-hub',
-        message: '[Interbank] Primary Interac Gateway promoted from standby to FULL OPERATIONAL MODE.'
-      }
-    ];
-
-    setTelemetryLogs((prev) => [...resolutionLogs, ...prev]);
-    showToast('SUCCESS: All credentials applied! Standby lifted & money-moving features UNBLOCKED!', 'success');
+    showToast('Credentials and provider permissions must be configured and verified server-side. This browser control cannot unblock money movement.', 'info');
   };
 
   const handleToggleBlockState = () => {
-    setProdConfig((prev) => {
-      const nextBlocked = !prev.isBlocked;
-      const nextStatus = nextBlocked ? 'blocked' : 'operational';
-      showToast(
-        nextBlocked 
-          ? 'Switched system to STANDBY (BLOCKED) mode.' 
-          : 'System UNBLOCKED: Full operational mode activated.',
-        nextBlocked ? 'error' : 'success'
-      );
-      return {
-        ...prev,
-        isBlocked: nextBlocked,
-        status: nextStatus,
-        interacStatus: nextBlocked ? 'standby' : 'operational'
-      };
-    });
+    showToast('Money-moving features remain in standby until server-side authorization and provider health checks are verified.', 'info');
   };
 
   // Portfolio calculations
@@ -665,10 +489,9 @@ export default function UnifiedRepoHub({
     status: prodConfig.status,
     isBlocked: prodConfig.isBlocked,
     productionValidation: {
-      sovereignAdminEmails: prodConfig.sovereignAdminEmails,
-      sovPinConfigured: !!prodConfig.sovPin,
-      mailerSendConfigured: !!prodConfig.mailerSendApiKey,
-      atmProviderEnabled: prodConfig.atmProviderEnabled
+      credentialsSource: 'server_environment',
+      credentialsVerified: false,
+      atmProviderEnabled: false
     },
     gateways: {
       interac: {
@@ -677,17 +500,15 @@ export default function UnifiedRepoHub({
       },
       wiseWebSocket: {
         endpoint: '/api/ws/wise',
-        status: prodConfig.wiseWsStatus
+        status: 'NOT_VERIFIED'
       },
       sqliteVault: {
         database: 'sovereigns_interbank_vault.db',
-        schemas: 'initialized',
-        dedupPruner: 'active (30 days)'
+        status: 'NOT_VERIFIED'
       },
       hardwareWatchdog: {
-        frequency: prodConfig.uwbFrequency,
-        signalQuality: prodConfig.uwbSignalQuality,
-        proximityVerification: 'ACTIVE'
+        status: 'NOT_CONFIGURED',
+        evidence: null
       }
     },
     syncedAt: info.lastSyncedAt,
@@ -805,99 +626,17 @@ export default function UnifiedRepoHub({
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-16">
-      {/* ========================================================================= */}
-      {/* 1. STANDBY / BLOCKED PRODUCTION ALERT BANNER (Directly Addressing The Log) */}
-      {/* ========================================================================= */}
-      {prodConfig.isBlocked ? (
-        <div className="bg-amber-500/10 border-2 border-amber-500 rounded-3xl p-6 shadow-xl relative overflow-hidden">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-            <div className="space-y-3">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-amber-500 text-slate-950 font-black">
-                  <AlertTriangle className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base sm:text-lg font-black text-amber-900 tracking-tight flex items-center gap-2">
-                    <span>PRODUCTION CONFIGURATION STANDBY ALERT</span>
-                    <span className="px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 text-2xs font-extrabold uppercase">
-                      status: 'blocked'
-                    </span>
-                  </h3>
-                  <p className="text-xs text-amber-800 font-medium mt-0.5">
-                    Service <code className="font-bold bg-amber-100 px-1 py-0.5 rounded text-slate-900 font-mono">marshall-banking-hub</code> is running in standby mode on <a href={info.renderUrl} target="_blank" rel="noopener noreferrer" className="underline font-bold text-blue-800">{info.renderUrl}</a>. Money-moving features are deactivated.
-                  </p>
-                </div>
-              </div>
-
-              <div className="p-3 bg-white/80 rounded-xl border border-amber-300 font-mono text-xs text-amber-950 space-y-1">
-                <div className="text-rose-700 font-bold flex items-center gap-1.5">
-                  <XSquare className="w-4 h-4 shrink-0" />
-                  <span>Missing credentials: SOVEREIGN_ADMIN_EMAILS, SOV_PIN, MAILERSEND_API_KEY, ATM Provider</span>
-                </div>
-                <div className="text-2xs text-gray-600 pl-5">
-                  Interac Gateway is on <em>sidecar standby</em> and Sovereign terminal sync was <em>skipped</em>.
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
-              <button
-                onClick={handleApplyFixAndUnblock}
-                className="px-5 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs sm:text-sm transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer"
-                id="fix-unblock-button"
-              >
-                <Zap className="w-4 h-4" />
-                <span>Fix & Unblock All Features Now</span>
-              </button>
-              <button
-                onClick={() => setActivePillar('fix-status')}
-                className="px-4 py-3 rounded-2xl bg-white hover:bg-amber-50 text-amber-950 border border-amber-300 text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <span>Inspect Missing Env Vars</span>
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
+      <div className="bg-amber-500/10 border-2 border-amber-500 rounded-3xl p-6 shadow-xl relative overflow-hidden">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="space-y-2">
+            <h3 className="text-base sm:text-lg font-black text-amber-900 tracking-tight">PRODUCTION STATUS: STANDBY / NOT VERIFIED</h3>
+            <p className="text-xs text-amber-800">This browser interface cannot establish provider authentication, bank connectivity, settlement, or permission to move funds. Money-moving actions remain blocked until the server independently verifies the required controls.</p>
           </div>
+          <button onClick={() => setActivePillar('fix-status')} className="px-4 py-3 rounded-2xl bg-white hover:bg-amber-50 text-amber-950 border border-amber-300 text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer">
+            <span>Review Server-Side Configuration</span><ChevronRight className="w-4 h-4" />
+          </button>
         </div>
-      ) : (
-        <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-3xl p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-emerald-500 text-white">
-              <CheckCircle2 className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-extrabold text-emerald-950">
-                  Marshall Banking Hub: Operational & Fully Unblocked
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-2xs font-extrabold uppercase font-mono">
-                  status: 'operational'
-                </span>
-              </div>
-              <p className="text-xs text-emerald-800 mt-0.5">
-                Admin: <code className="font-mono font-bold text-emerald-900">{prodConfig.sovereignAdminEmails}</code> | SOV_PIN: <code className="font-mono text-emerald-900">••••••</code> | Interac Gateway & Wise WS Active.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handleToggleBlockState}
-              className="px-3 py-1.5 rounded-xl border border-emerald-300 hover:bg-emerald-100 text-emerald-900 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-              title="Test standby mode"
-            >
-              <Power className="w-3.5 h-3.5 text-emerald-700" />
-              <span>Simulate Standby Toggle</span>
-            </button>
-            <button
-              onClick={() => setActivePillar('fix-status')}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer"
-            >
-              Configure Credentials
-            </button>
-          </div>
-        </div>
-      )}
+      </div>
 
       {/* ========================================================================= */}
       {/* 2. HERO BANNER: Marshall Banking Hub & Repo Unified Identity               */}
@@ -929,7 +668,7 @@ export default function UnifiedRepoHub({
               </span>
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-cyan-500/20 text-cyan-300 text-xs font-mono font-semibold border border-cyan-400/30">
                 <Radio className="w-3.5 h-3.5 text-cyan-400" />
-                TSL-3 UWB 8.24 GHz (99.8%)
+                Hardware attestation: NOT CONFIGURED
               </span>
             </div>
 
@@ -956,14 +695,13 @@ export default function UnifiedRepoHub({
                   </span>
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-2xl">
-                  Native in-app architecture orchestrating the TypeScript/Express Interac Gateway, Wise Real-Time WebSocket server, Sovereigns Interbank Vault, and TSL-3 UWB 8.24 GHz hardware watchdog.
+                  UNIFIED7 application services. Provider connectivity and hardware attestation are shown only when verified by server-side evidence.
                 </p>
                 <div className="flex flex-wrap items-center gap-4 mt-2 text-2xs sm:text-xs text-slate-400 font-mono">
                   <span>User: <strong className="text-white">{info.username}</strong></span>
                   <span>Environment: <strong className="text-blue-300">Production Live</strong></span>
                   <span>Host Port: <strong className="text-emerald-300">{info.port}</strong></span>
-                  <span>Admin: <strong className="text-white">{prodConfig.sovereignAdminEmails}</strong></span>
-                  <span>PIN: <strong className="text-amber-300">{prodConfig.sovPin}</strong></span>
+                  <span>Credentials: <strong className="text-white">Server-managed</strong></span>
                 </div>
               </div>
             </div>
@@ -1121,7 +859,7 @@ export default function UnifiedRepoHub({
             }`}
           >
             <Radio className="w-3.5 h-3.5" />
-            <span>TSL-3 UWB Hardware</span>
+            <span>Hardware Attestation (Not Configured)</span>
           </button>
 
           <button
@@ -1194,123 +932,19 @@ export default function UnifiedRepoHub({
       </div>
 
       {/* ========================================================================= */}
-      {/* TAB: FIX STATUS & PRODUCTION CREDENTIALS                                   */}
+      {/* TAB: SERVER-SIDE CONFIGURATION STATUS                                     */}
       {/* ========================================================================= */}
       {(activePillar === 'all' || activePillar === 'fix-status') && (
-        <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-xs space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-100 pb-4">
-            <div>
-              <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
-                <ShieldAlert className="w-5 h-5 text-[#0052FF]" />
-                <span>Production Environment Credentials & Standby Resolver</span>
-              </h2>
-              <p className="text-xs text-gray-500 mt-0.5">
-                Resolves startup validation warnings and unblocks money-moving features in Render production.
-              </p>
-            </div>
-
-            <button
-              onClick={handleApplyFixAndUnblock}
-              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer self-start sm:self-auto"
-            >
-              <CheckCircle className="w-4 h-4" />
-              <span>Auto-Fill & Apply All Credentials</span>
-            </button>
+        <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-xs space-y-4">
+          <h2 className="text-base font-bold text-gray-900">Server-Side Configuration Status</h2>
+          <p className="text-sm text-gray-600">API keys, signing secrets, administrator credentials, and provider permissions must remain in the server's secret store or environment. This browser panel does not collect, save, or apply credentials.</p>
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            <strong>Standby is enforced in this interface.</strong> Money-moving controls cannot be enabled by changing local browser state. Enablement requires server-side configuration, authenticated provider checks, and an independently verified settlement path.
           </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* 1. SOVEREIGN_ADMIN_EMAILS */}
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-2xs font-bold uppercase tracking-wider text-slate-500">
-                  SOVEREIGN_ADMIN_EMAILS
-                </span>
-                <span className="px-2 py-0.5 rounded text-2xs font-extrabold bg-emerald-100 text-emerald-800">
-                  Verified
-                </span>
-              </div>
-              <input
-                type="text"
-                value={prodConfig.sovereignAdminEmails}
-                onChange={(e) => setProdConfig({ ...prodConfig, sovereignAdminEmails: e.target.value })}
-                className="w-full text-xs p-2 bg-white border border-gray-200 rounded-lg font-mono font-bold text-slate-900"
-              />
-              <p className="text-2xs text-slate-500">
-                Authorized recipient for sovereign alerts & interbank notifications.
-              </p>
-            </div>
-
-            {/* 2. SOV_PIN */}
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-2xs font-bold uppercase tracking-wider text-slate-500">
-                  SOV_PIN (Terminal Credential)
-                </span>
-                <span className="px-2 py-0.5 rounded text-2xs font-extrabold bg-blue-100 text-blue-800">
-                  Terminal Synced
-                </span>
-              </div>
-              <input
-                type="password"
-                value={prodConfig.sovPin}
-                onChange={(e) => setProdConfig({ ...prodConfig, sovPin: e.target.value })}
-                className="w-full text-xs p-2 bg-white border border-gray-200 rounded-lg font-mono font-bold text-slate-900"
-              />
-              <p className="text-2xs text-slate-500">
-                Restores sovereign terminal synchronization via UWB hardware.
-              </p>
-            </div>
-
-            {/* 3. MAILERSEND_API_KEY */}
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-2xs font-bold uppercase tracking-wider text-slate-500">
-                  MAILERSEND_API_KEY
-                </span>
-                <span className="px-2 py-0.5 rounded text-2xs font-extrabold bg-purple-100 text-purple-800">
-                  Active Relay
-                </span>
-              </div>
-              <input
-                type="password"
-                value={prodConfig.mailerSendApiKey}
-                onChange={(e) => setProdConfig({ ...prodConfig, mailerSendApiKey: e.target.value })}
-                className="w-full text-xs p-2 bg-white border border-gray-200 rounded-lg font-mono font-bold text-slate-900"
-              />
-              <p className="text-2xs text-slate-500">
-                Transactional interbank receipt dispatch and 2FA emails.
-              </p>
-            </div>
-
-            {/* 4. ATM Provider Configuration */}
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-2xs font-bold uppercase tracking-wider text-slate-500">
-                  ATM Provider
-                </span>
-                <span className={`px-2 py-0.5 rounded text-2xs font-extrabold ${
-                  prodConfig.atmProviderEnabled ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                }`}>
-                  {prodConfig.atmProviderEnabled ? 'Enabled' : 'Disabled'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between pt-1">
-                <span className="text-xs text-gray-700 font-semibold">Physical Cash-Out Rail</span>
-                <button
-                  onClick={() => setProdConfig({ ...prodConfig, atmProviderEnabled: !prodConfig.atmProviderEnabled })}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
-                    prodConfig.atmProviderEnabled 
-                      ? 'bg-emerald-600 text-white' 
-                      : 'bg-gray-200 text-gray-700'
-                  }`}
-                >
-                  {prodConfig.atmProviderEnabled ? 'Active' : 'Enable'}
-                </button>
-              </div>
-              <p className="text-2xs text-slate-500">
-                Enables sovereign terminal cash disbursement tickets.
-              </p>
-            </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <div className="rounded-lg bg-slate-50 border p-3"><strong>Provider credentials</strong><div className="text-amber-700 mt-1">Not verified here</div></div>
+            <div className="rounded-lg bg-slate-50 border p-3"><strong>Interac settlement</strong><div className="text-amber-700 mt-1">Not verified here</div></div>
+            <div className="rounded-lg bg-slate-50 border p-3"><strong>Cash-out provider</strong><div className="text-amber-700 mt-1">Not configured in this interface</div></div>
           </div>
         </div>
       )}
@@ -1612,65 +1246,14 @@ export default function UnifiedRepoHub({
       )}
 
       {/* ========================================================================= */}
-      {/* TAB: TSL-3 UWB HARDWARE & SECURITY WATCHDOG                                */}
+      {/* TAB: PHYSICAL HARDWARE ATTESTATION                                        */}
       {/* ========================================================================= */}
       {(activePillar === 'all' || activePillar === 'hardware') && (
-        <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-xs space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-100 pb-4">
-            <div>
-              <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
-                <Radio className="w-5 h-5 text-cyan-600 animate-pulse" />
-                <span>TSL-3 UWB Hardware Security Watchdog</span>
-              </h2>
-              <p className="text-xs text-gray-500 mt-0.5">
-                Physical biometric proximity gate validating authorized access to the Marshall Banking Hub.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="px-3 py-1 rounded-full bg-cyan-100 text-cyan-800 text-xs font-mono font-bold flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-cyan-600 animate-ping" />
-                8.24 GHz Active
-              </span>
-              <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">
-                99.8% Signal
-              </span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="p-4 rounded-xl bg-slate-900 text-white space-y-2">
-              <div className="text-2xs font-mono uppercase text-slate-400 flex items-center justify-between">
-                <span>Hardware Link</span>
-                <span className="text-emerald-400 font-bold">LOCKED</span>
-              </div>
-              <div className="text-xl font-mono font-bold text-white">TSL-3 UWB Transceiver</div>
-              <div className="text-xs text-slate-300">
-                RF Proximity validation active within sub-centimeter accuracy.
-              </div>
-            </div>
-
-            <div className="p-4 rounded-xl bg-slate-900 text-white space-y-2">
-              <div className="text-2xs font-mono uppercase text-slate-400 flex items-center justify-between">
-                <span>Signal Quality</span>
-                <span className="text-cyan-400 font-bold">OPTIMAL</span>
-              </div>
-              <div className="text-xl font-mono font-bold text-cyan-300">99.8% Coherence</div>
-              <div className="text-xs text-slate-300">
-                Operating channel: Band 9 (8.24 GHz, 500 MHz channel width).
-              </div>
-            </div>
-
-            <div className="p-4 rounded-xl bg-slate-900 text-white space-y-2">
-              <div className="text-2xs font-mono uppercase text-slate-400 flex items-center justify-between">
-                <span>Proximity State</span>
-                <span className="text-emerald-400 font-bold">VERIFIED</span>
-              </div>
-              <div className="text-xl font-mono font-bold text-emerald-300">Proximity: ACTIVE</div>
-              <div className="text-xs text-slate-300">
-                Device #253248747 verified in immediate physical proximity.
-              </div>
-            </div>
+        <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-xs space-y-4">
+          <h2 className="text-base font-bold text-gray-900 flex items-center gap-2"><Radio className="w-5 h-5 text-amber-600" />Physical Hardware Attestation</h2>
+          <p className="text-sm text-gray-600">No authenticated hardware-attestation adapter or device telemetry source is configured in this application.</p>
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            <strong>Status: NOT CONFIGURED / NOT VERIFIED.</strong> No frequency, signal-quality, proximity, or biometric-presence values are asserted. Hardware proximity is not used as an authentication factor.
           </div>
         </div>
       )}

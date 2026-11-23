@@ -56,7 +56,7 @@ export class EncryptedStorage {
   public static writeEncryptedFile(filePath: string, data: string, masterKey: string): void {
     const encryptedData = this.encrypt(data, masterKey);
     const tempPath = `${filePath}.enc.tmp`;
-    fs.writeFileSync(tempPath, encryptedData, 'utf8');
+    fs.writeFileSync(tempPath, encryptedData, { encoding: 'utf8', mode: 0o600 });
     fs.renameSync(tempPath, filePath);
   }
 

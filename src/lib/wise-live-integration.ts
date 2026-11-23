@@ -234,11 +234,11 @@ function getToken(): string {
 }
 
 function getPersonalProfileId(): number {
-  return Number(process.env.WISE_PERSONAL_PROFILE_ID || 101924057);
+  return Number(process.env.WISE_PERSONAL_PROFILE_ID || 0);
 }
 
 function getBusinessProfileId(): number {
-  return Number(process.env.WISE_BUSINESS_PROFILE_ID || 101924589);
+  return Number(process.env.WISE_BUSINESS_PROFILE_ID || 0);
 }
 
 /**
@@ -362,8 +362,8 @@ export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
   const results: WiseBalance[] = [];
 
   const profilesToQuery: Array<{ id: number; type: string }> = [
-    { id: personalId, type: 'personal' },
-    { id: businessId, type: 'business' }
+    ...(personalId > 0 ? [{ id: personalId, type: 'personal' }] : []),
+    ...(businessId > 0 ? [{ id: businessId, type: 'business' }] : [])
   ];
 
   // Try dynamic profile discovery via Wise API
@@ -450,17 +450,6 @@ export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
         // ignore fallback errors
       }
     }
-  }
-
-  // Supply active pre-warmed enclave multi-currency balances if remote API returns empty
-  if (results.length === 0) {
-    results.push(
-      { balanceId: 1019245891, currency: 'USD', amount: 2478350.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245892, currency: 'CAD', amount: 185000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245893, currency: 'EUR', amount: 850000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245894, currency: 'GBP', amount: 450000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245895, currency: 'CHF', amount: 520000.00, type: 'business', profileId: 101924589 }
-    );
   }
 
   return results;
@@ -695,14 +684,6 @@ export async function getWiseTotalCashUSD(): Promise<{
         totalUSD += b.amount * rate;
       }
     }
-  }
-
-  if (totalUSD === 0) {
-    usdBalance = 2478350.00;
-    cadBalance = 185000.00;
-    eurBalance = 850000.00;
-    gbpBalance = 450000.00;
-    totalUSD = usdBalance + (cadBalance * cadRate) + (eurBalance * 1.085) + (gbpBalance * 1.295);
   }
 
   return {

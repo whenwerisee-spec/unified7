@@ -153,7 +153,10 @@ export interface LedgerIntegrityReport {
   warnings: LedgerIntegrityFinding[];
 }
 
-const configuredDbFilePath = String(process.env.SOVEREIGN_DB_FILE_PATH || '').trim();
+// Keep the runtime ledger path aligned with Render's configured LEDGER_DB_PATH.
+const configuredDbFilePath = String(
+  process.env.SOVEREIGN_DB_FILE_PATH || process.env.LEDGER_DB_PATH || ''
+).trim();
 const defaultDbFilePath = path.join(process.cwd(), 'src', 'db', 'database.json');
 const DB_FILE_PATH = configuredDbFilePath
   ? path.resolve(process.cwd(), configuredDbFilePath)
@@ -199,14 +202,20 @@ class RelationalLedgerDatabase {
       fs.mkdirSync(dir, { recursive: true });
     }
 
-    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
+    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || '';
+
+    if (process.env.NODE_ENV === 'production' && !encryptionKey) {
+      throw new Error('Production ledger is locked: configure the existing ledger encryption key before opening or writing financial state.');
+    }
 
     if (fs.existsSync(DB_FILE_PATH)) {
       let fileContent = '';
-      const decrypted = EncryptedStorage.readEncryptedFile(DB_FILE_PATH, encryptionKey);
+      const decrypted = encryptionKey ? EncryptedStorage.readEncryptedFile(DB_FILE_PATH, encryptionKey) : null;
       if (decrypted) {
         fileContent = decrypted;
         console.log('[LEDGER DATABASE] Vault Unlocked: AES-256 Decryption Active.');
+      } else if (process.env.NODE_ENV === 'production') {
+        throw new Error('Production ledger could not be decrypted with the configured key; refusing plaintext fallback or empty-state recovery.');
       } else {
         fileContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
         console.warn('[LEDGER DATABASE] Vault Open: Running in Standard Mode.');
@@ -214,12 +223,17 @@ class RelationalLedgerDatabase {
 
       this.state = this.normalizeState(JSON.parse(fileContent));
       this.enforceBootstrapEnvGuard();
-      this.maybeBootstrapAdminUser();
-      this.maybeBootstrapUserMlaframboise();
+      if (process.env.NODE_ENV !== 'production') {
+        this.maybeBootstrapAdminUser();
+        this.maybeBootstrapUserMlaframboise();
+      }
       this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
       return;
     }
 
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('Production ledger file is missing; refusing to create a new empty financial ledger. Restore the verified ledger from backup or configure its mounted persistent path.');
+    }
     this.initializeEmptyState();
     this.maybeBootstrapAdminUser();
     this.maybeBootstrapUserMlaframboise();
@@ -239,31 +253,26 @@ class RelationalLedgerDatabase {
     };
   }
 
-  // Save state to disk
+  // Persist only encrypted state in production. Never silently acknowledge a failed write.
   private save() {
-    try {
-      const dir = path.dirname(DB_FILE_PATH);
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
-      }
+    const dir = path.dirname(DB_FILE_PATH);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 
-      const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY;
-      const jsonState = JSON.stringify(this.state, null, 2);
-
-      if (encryptionKey) {
-        EncryptedStorage.writeEncryptedFile(DB_FILE_PATH, jsonState, encryptionKey);
-      } else {
-        const tempPath = `${DB_FILE_PATH}.tmp`;
-        fs.writeFileSync(tempPath, jsonState, 'utf-8');
-        fs.renameSync(tempPath, DB_FILE_PATH);
-      }
-
-      if (fs.existsSync(DB_FILE_PATH)) {
-        this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
-      }
-    } catch (e) {
-      console.error('Failed to save relational database to disk:', e);
+    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || '';
+    if (process.env.NODE_ENV === 'production' && !encryptionKey) {
+      throw new Error('Ledger persistence is disabled: production encryption key is not configured.');
     }
+
+    const jsonState = JSON.stringify(this.state, null, 2);
+    if (encryptionKey) {
+      EncryptedStorage.writeEncryptedFile(DB_FILE_PATH, jsonState, encryptionKey);
+    } else {
+      const tempPath = `${DB_FILE_PATH}.tmp`;
+      fs.writeFileSync(tempPath, jsonState, { encoding: 'utf-8', mode: 0o600 });
+      fs.renameSync(tempPath, DB_FILE_PATH);
+    }
+    if (!fs.existsSync(DB_FILE_PATH)) throw new Error('Ledger persistence verification failed: database file was not created.');
+    this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
   }
 
   private normalizeUser(user: any): DBUser {
@@ -348,32 +357,17 @@ class RelationalLedgerDatabase {
     const wallets = Array.isArray(parsed?.wallets) ? parsed.wallets.map((wallet: any) => this.normalizeWallet(wallet)) : [];
     const transactions = Array.isArray(parsed?.transactions) ? parsed.transactions : [];
 
-    // Ensure all wallets / transactions have their corresponding user records to guarantee ledger integrity
+    // Never infer or synthesize an authenticated/KYC identity from a wallet row.
+    // Keep the original ledger file untouched and fail closed so orphaned records
+    // can be reconciled through an explicit, audited recovery procedure.
     const userIds = new Set(users.map((u: DBUser) => u.id));
-    for (const wallet of wallets) {
-      if (wallet.userId && !userIds.has(wallet.userId)) {
-        const userEmail = wallet.lockedToEmail || 'mlaframboisemm@gmail.com';
-        const recoveredUser: DBUser = {
-          id: wallet.userId,
-          name: 'Marcel Laframboise',
-          email: userEmail,
-          passwordHash: '',
-          salt: '',
-          twoFactorSecret: '',
-          twoFactorEnabled: false,
-          kycLevel: 3,
-          citizenship: 'CA',
-          identityLocked: true,
-          productionMode: wallet.productionMode || 'live',
-          blockchainLinked: wallet.blockchainLinked,
-          lockedToEmail: userEmail,
-          lockedAt: wallet.lockedAt || new Date().toISOString(),
-          kycFullName: 'Marcel Laframboise',
-          kycVerifiedAt: wallet.lockedAt || new Date().toISOString()
-        };
-        users.push(recoveredUser);
-        userIds.add(wallet.userId);
-      }
+    const orphanWalletIds = wallets
+      .filter((wallet: DBWallet) => wallet.userId && !userIds.has(wallet.userId))
+      .map((wallet: DBWallet) => wallet.id);
+    if (orphanWalletIds.length > 0) {
+      throw new Error(
+        `LEDGER_ORPHAN_WALLET_USER: ${orphanWalletIds.length} wallet record(s) reference missing users. No identity or KYC profile was synthesized; preserve the ledger and reconcile these records through audited recovery.`
+      );
     }
 
     return {
@@ -1214,7 +1208,18 @@ class RelationalLedgerDatabase {
     const stats = fs.statSync(DB_FILE_PATH);
     if (stats.mtimeMs <= this.lastLoadedAt) return;
 
-    const fileContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
+    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || '';
+    const decrypted = encryptionKey ? EncryptedStorage.readEncryptedFile(DB_FILE_PATH, encryptionKey) : null;
+
+    let fileContent: string;
+    if (decrypted !== null) {
+      fileContent = decrypted;
+    } else if (process.env.NODE_ENV === 'production') {
+      throw new Error('Production ledger reload failed authentication; refusing to parse encrypted data as plaintext.');
+    } else {
+      fileContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
+    }
+
     this.state = this.normalizeState(JSON.parse(fileContent));
     this.lastLoadedAt = stats.mtimeMs;
   }

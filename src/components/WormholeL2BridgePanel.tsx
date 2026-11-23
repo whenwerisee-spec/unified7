@@ -49,7 +49,7 @@ export const WormholeL2BridgePanel: React.FC<WormholeL2BridgePanelProps> = ({ re
   const [gasTier, setGasTier] = useState<GasSpeedTier>('standard');
   const [gasOptimization, setGasOptimization] = useState<OptimizedGasParams | null>(null);
 
-  const effectiveRecipient = recipientOverride.trim() || activeAddresses.selectedVault || activeAddresses.connectedWallet || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '';
+  const effectiveRecipient = recipientOverride.trim() || activeAddresses.connectedWallet || '';
   const paddedWormholeAddress = formatWormholeRecipientAddress(effectiveRecipient);
 
   // Recalculate quote whenever parameters change
@@ -138,10 +138,10 @@ export const WormholeL2BridgePanel: React.FC<WormholeL2BridgePanelProps> = ({ re
             <div className="flex items-center gap-2">
               <h3 className="text-base font-bold text-white">Wormhole Layer 2 Cross-Chain Routing</h3>
               <span className="text-[10px] bg-indigo-500/20 text-indigo-300 font-mono px-2 py-0.5 rounded-full border border-indigo-500/30">
-                Guardian VAA Attested
+                PROVIDER NOT CONFIGURED
               </span>
             </div>
-            <p className="text-xs text-slate-400">Deterministic asset bridging between Ethereum L1, Base, Arbitrum, Optimism, Polygon, and Solana</p>
+            <p className="text-xs text-slate-400">Indicative route planning only. Live Wormhole bridge execution is disabled until the provider is configured and verified.</p>
           </div>
         </div>
       </div>
@@ -422,14 +422,14 @@ export const WormholeL2BridgePanel: React.FC<WormholeL2BridgePanelProps> = ({ re
         <div className="flex flex-col sm:flex-row gap-3">
           <button
             type="submit"
-            disabled={isProcessing}
+            disabled={true}
             className="flex-1 py-3.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-bold rounded-xl text-xs transition flex items-center justify-center space-x-2 shadow-lg shadow-indigo-600/25 cursor-pointer"
           >
             {isProcessing ? (
               <span>Routing Through Wormhole Guardians...</span>
             ) : (
               <>
-                <span>Execute Wormhole Cross-Chain Transfer</span>
+                <span>Bridge execution unavailable</span>
                 <ArrowRight className="w-4 h-4" />
               </>
             )}

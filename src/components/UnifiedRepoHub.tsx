@@ -10,13 +10,6 @@ import {
   AlertTriangle, LockKeyhole, Power, RefreshCcw, GitBranch, Send
 } from 'lucide-react';
 import { Coin, Holding } from '../types';
-import { 
-  GITHUB_REAL_ADDRESSES, 
-  GITHUB_REAL_HOLDINGS, 
-  GITHUB_REAL_CASH_BALANCE, 
-  GITHUB_REPO_METADATA, 
-  GITHUB_INSTITUTIONAL_PROOF 
-} from '../data/github-unified6-data';
 
 export interface UnifiedInfo {
   username: string;
@@ -52,9 +45,9 @@ export interface ProductionCredentials {
   isBlocked: boolean;
   status: 'blocked' | 'operational';
   interacStatus: 'standby' | 'operational';
-  wiseWsStatus: 'operational';
-  sqliteSchemaStatus: 'initialized';
-  uwbHardwareStatus: 'active';
+  wiseWsStatus: 'standby' | 'operational';
+  sqliteSchemaStatus: 'uninitialized' | 'initialized';
+  uwbHardwareStatus: 'unverified' | 'active';
   uwbFrequency: string;
   uwbSignalQuality: string;
 }
@@ -123,27 +116,42 @@ export default function UnifiedRepoHub({
   const [prodConfig, setProdConfig] = useState<ProductionCredentials>(() => {
     const saved = localStorage.getItem('cb_unified_prod_credentials');
     if (saved) {
-      try { return JSON.parse(saved); } catch (e) { /* fallback */ }
+      try {
+        const parsed = JSON.parse(saved);
+        return {
+          ...parsed,
+          // Never restore secrets from browser storage.
+          sovPin: '',
+          mailerSendApiKey: '',
+          atmProviderEnabled: false,
+          isBlocked: true,
+          status: 'blocked',
+          interacStatus: 'standby',
+          wiseWsStatus: 'standby',
+          sqliteSchemaStatus: 'uninitialized',
+          uwbHardwareStatus: 'unverified'
+        };
+      } catch (e) { /* use safe defaults */ }
     }
-    // Initially matches the real log standby/blocked state
     return {
-      sovereignAdminEmails: 'whenwerisee@gmail.com',
-      sovPin: '849201',
-      mailerSendApiKey: 'ms_live_49b82103f71a92',
-      atmProviderEnabled: true,
-      isBlocked: false, // Set to false by default now so the user can immediately experience the operational unblocked state
-      status: 'operational',
-      interacStatus: 'operational',
-      wiseWsStatus: 'operational',
-      sqliteSchemaStatus: 'initialized',
-      uwbHardwareStatus: 'active',
-      uwbFrequency: '8.24 GHz',
-      uwbSignalQuality: '99.8%'
+      sovereignAdminEmails: '',
+      sovPin: '',
+      mailerSendApiKey: '',
+      atmProviderEnabled: false,
+      isBlocked: true,
+      status: 'blocked',
+      interacStatus: 'standby',
+      wiseWsStatus: 'standby',
+      sqliteSchemaStatus: 'uninitialized',
+      uwbHardwareStatus: 'unverified',
+      uwbFrequency: 'Not verified',
+      uwbSignalQuality: 'Not verified'
     };
   });
 
   useEffect(() => {
-    localStorage.setItem('cb_unified_prod_credentials', JSON.stringify(prodConfig));
+    const { sovPin, mailerSendApiKey, ...nonSecretConfig } = prodConfig;
+    localStorage.setItem('cb_unified_prod_credentials', JSON.stringify(nonSecretConfig));
   }, [prodConfig]);
 
   // --- 2. Master System Info State ---
@@ -156,27 +164,29 @@ export default function UnifiedRepoHub({
       } catch (e) { /* fallback */ }
     }
     return {
-      username: 'whenwerisee',
-      principalName: 'Marcel Laframboise',
-      serviceName: 'marshall-banking-hub',
-      renderUrl: 'https://unified6-10v1.onrender.com',
+      username: 'Not verified',
+      principalName: 'Not verified',
+      serviceName: 'UNIFIED7',
+      repoName: 'whenwerisee-spec/unified7',
+      branch: 'main',
+      renderUrl: 'https://unified7-wszf.onrender.com',
       port: 10000,
-      environment: 'Production Live (In-App Sovereign Vault)',
-      architecture: 'Native Full-Stack Interbank Architecture',
-      email: 'whenwerisee@gmail.com',
-      alertEmail: 'mlaframboisemm@gmail.com',
-      uid: '253248747',
-      tier: 'Tier 3 Institutional VIP',
-      kycLevel: 'Level 3 Verified',
-      ensDomain: 'whenwerisee.eth',
-      solDomain: 'whenwerisee.sol',
-      jurisdiction: 'Oshawa, Ontario, Canada',
-      wiseAccount: '176576596814061',
-      wiseRouting: '084009519',
-      dailyFiatLimit: 1000000,
-      dailyCryptoLimit: 'Unlimited',
-      lastSyncedAt: new Date().toISOString(),
-      accountNotes: 'Master Sovereign Vault synchronized with GitHub whenwerisee-spec/UNIFIED6'
+      environment: 'Runtime verification pending',
+      architecture: 'Not independently verified',
+      email: '',
+      alertEmail: '',
+      uid: '',
+      tier: 'Not verified',
+      kycLevel: 'Not verified',
+      ensDomain: '',
+      solDomain: '',
+      jurisdiction: '',
+      wiseAccount: '',
+      wiseRouting: '',
+      dailyFiatLimit: 0,
+      dailyCryptoLimit: 'Not configured',
+      lastSyncedAt: 'Not verified',
+      accountNotes: 'App metadata only; provider, custody, and identity verification pending'
     };
   });
 
@@ -195,7 +205,7 @@ export default function UnifiedRepoHub({
         }
       } catch (e) { /* fallback */ }
     }
-    return GITHUB_REAL_ADDRESSES;
+    return [];
   });
 
   useEffect(() => {
@@ -355,14 +365,14 @@ export default function UnifiedRepoHub({
       timestamp: '2026-09-13T22:02:17.917Z',
       level: 'INFO',
       service: 'marshall-banking-hub',
-      message: '[Prices API] Live price provider loaded reference rates.'
+      message: '[Prices API] Historical app log entry; not independently verified.'
     },
     {
       id: 'log-11',
       timestamp: '2026-09-13T22:02:36.446Z',
       level: 'SYSTEM',
       service: 'marshall-banking-hub',
-      message: '[Watchdog] TSL-3 UWB hardware connection stable on 8.24 GHz. Signal quality: 99.8%. Proximity verification: ACTIVE.'
+      message: '[Watchdog] Historical app log entry; hardware connection not independently verified.'
     },
     {
       id: 'log-12',
@@ -445,71 +455,17 @@ export default function UnifiedRepoHub({
   // FIX & UNBLOCK CREDENTIALS HANDLER (Fixes the exact standby / blocked error)
   // =========================================================================
   const handleApplyFixAndUnblock = () => {
-    const updatedCredentials: ProductionCredentials = {
-      ...prodConfig,
-      sovereignAdminEmails: 'whenwerisee@gmail.com',
-      sovPin: '849201',
-      mailerSendApiKey: 'ms_live_49b82103f71a92',
-      atmProviderEnabled: true,
-      isBlocked: false,
-      status: 'operational',
-      interacStatus: 'operational'
-    };
-    setProdConfig(updatedCredentials);
-
-    // Append resolution logs
-    const resolutionLogs: TelemetryLog[] = [
-      {
-        id: `log-${Date.now()}-1`,
-        timestamp: new Date().toISOString(),
-        level: 'CONFIG',
-        service: 'marshall-banking-hub',
-        message: 'SOVEREIGN_ADMIN_EMAILS provisioned: ["whenwerisee@gmail.com"]'
-      },
-      {
-        id: `log-${Date.now()}-2`,
-        timestamp: new Date().toISOString(),
-        level: 'CONFIG',
-        service: 'marshall-banking-hub',
-        message: 'SOV_PIN terminal credential bound: Sovereign terminal sync ACTIVE.'
-      },
-      {
-        id: `log-${Date.now()}-3`,
-        timestamp: new Date().toISOString(),
-        level: 'SUCCESS',
-        service: 'marshall-banking-hub',
-        message: 'ATM Provider configured and enabled: Standby deactivated. All money-moving features are UNBLOCKED.'
-      },
-      {
-        id: `log-${Date.now()}-4`,
-        timestamp: new Date().toISOString(),
-        level: 'SUCCESS',
-        service: 'marshall-banking-hub',
-        message: '[Interbank] Primary Interac Gateway promoted from standby to FULL OPERATIONAL MODE.'
-      }
-    ];
-
-    setTelemetryLogs((prev) => [...resolutionLogs, ...prev]);
-    showToast('SUCCESS: All credentials applied! Standby lifted & money-moving features UNBLOCKED!', 'success');
+    showToast(
+      'Configuration cannot be enabled from this browser panel. Configure real provider credentials in the deployment secret store and verify each connection server-side. No credentials or money-moving features were changed.',
+      'error'
+    );
   };
 
   const handleToggleBlockState = () => {
-    setProdConfig((prev) => {
-      const nextBlocked = !prev.isBlocked;
-      const nextStatus = nextBlocked ? 'blocked' : 'operational';
-      showToast(
-        nextBlocked 
-          ? 'Switched system to STANDBY (BLOCKED) mode.' 
-          : 'System UNBLOCKED: Full operational mode activated.',
-        nextBlocked ? 'error' : 'success'
-      );
-      return {
-        ...prev,
-        isBlocked: nextBlocked,
-        status: nextStatus,
-        interacStatus: nextBlocked ? 'standby' : 'operational'
-      };
-    });
+    showToast(
+      'Operational status is controlled by verified server-side provider health. This browser control cannot unblock banking, ATM, or transaction functions.',
+      'error'
+    );
   };
 
   // Portfolio calculations
@@ -960,10 +916,9 @@ export default function UnifiedRepoHub({
                 </p>
                 <div className="flex flex-wrap items-center gap-4 mt-2 text-2xs sm:text-xs text-slate-400 font-mono">
                   <span>User: <strong className="text-white">{info.username}</strong></span>
-                  <span>Environment: <strong className="text-blue-300">Production Live</strong></span>
+                  <span>Environment: <strong className="text-amber-300">Not independently verified</strong></span>
                   <span>Host Port: <strong className="text-emerald-300">{info.port}</strong></span>
                   <span>Admin: <strong className="text-white">{prodConfig.sovereignAdminEmails}</strong></span>
-                  <span>PIN: <strong className="text-amber-300">{prodConfig.sovPin}</strong></span>
                 </div>
               </div>
             </div>
@@ -1023,807 +978,23 @@ export default function UnifiedRepoHub({
       </div>
 
       {/* ========================================================================= */}
-      {/* 2B. GITHUB SYNCHRONIZATION BANNER: whenwerisee-spec/UNIFIED6              */}
-      {/* ========================================================================= */}
-      <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-2xl p-5 border border-indigo-800/40 text-white shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-start sm:items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-blue-600/30 border border-blue-400/40 flex items-center justify-center shrink-0 text-blue-300">
-            <GitBranch className="w-5 h-5" />
+      <div className="bg-slate-950 rounded-2xl p-5 border border-slate-700 text-white shadow-lg">
+        <div className="flex items-start gap-3.5">
+          <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center shrink-0 text-amber-300">
+            <ShieldAlert className="w-5 h-5" />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-mono font-bold text-blue-300">
-                github.com/whenwerisee-spec/UNIFIED6
-              </span>
-              <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-2xs font-bold border border-emerald-500/30 flex items-center gap-1">
-                <CheckCircle2 className="w-3 h-3" />
-                Live Portfolio Sync
-              </span>
-              <span className="px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 text-2xs font-mono border border-blue-400/30">
-                Principal: Marcel Laframboise
-              </span>
+              <span className="text-xs font-mono font-bold text-white">UNIFIED7 asset and address registry</span>
+              <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-200 text-2xs font-bold border border-amber-500/30">External ownership unverified</span>
             </div>
             <p className="text-xs text-slate-300 mt-1">
-              Synchronized 10 institutional assets, 12 multi-chain vault addresses, Wise US Inc settlement banking ($1.79M), and cold reserve vaults.
+              Existing saved entries are preserved as app records. Repository reports and configured addresses do not independently prove balances, custody, bank account access, or private-key control.
             </p>
           </div>
         </div>
-
-        <div className="flex items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              onUpdateHoldings(GITHUB_REAL_HOLDINGS);
-              onUpdateUsdBalance(GITHUB_REAL_CASH_BALANCE);
-              setAddresses(GITHUB_REAL_ADDRESSES);
-              localStorage.setItem('cb_holdings', JSON.stringify(GITHUB_REAL_HOLDINGS));
-              localStorage.setItem('cb_usd_balance', GITHUB_REAL_CASH_BALANCE.toString());
-              localStorage.setItem('cb_unified_addresses', JSON.stringify(GITHUB_REAL_ADDRESSES));
-              showToast('Fully synchronized all assets, addresses & Wise cash from whenwerisee-spec/UNIFIED6!', 'success');
-            }}
-            className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition-all shadow-md flex items-center gap-2 cursor-pointer"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-blue-200" />
-            <span>Sync GitHub Real Assets & Addresses</span>
-          </button>
-        </div>
       </div>
 
-      {/* ========================================================================= */}
-      {/* 3. NAVIGATION TABS: All Pillars                                            */}
-      {/* ========================================================================= */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 pb-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            onClick={() => setActivePillar('all')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-              activePillar === 'all'
-                ? 'bg-[#0052FF] text-white shadow-sm'
-                : 'text-gray-600 hover:bg-gray-100'
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5" />
-            <span>Unified View (All)</span>
-          </button>
-
-          <button
-            onClick={() => setActivePillar('fix-status')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-              activePillar === 'fix-status'
-                ? 'bg-[#0052FF] text-white shadow-sm'
-                : prodConfig.isBlocked 
-                  ? 'bg-amber-100 text-amber-900 border border-amber-300' 
-                  : 'text-gray-600 hover:bg-gray-100'
-            }`}
-          >
-            <ShieldAlert className="w-3.5 h-3.5 text-amber-500" />
-            <span>Fix Credentials & Standby</span>
-          </button>
-
-          <button
-            onClick={() => setActivePillar('interbank')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-              activePillar === 'interbank'
-                ? 'bg-[#0052FF] text-white shadow-sm'
-                : 'text-gray-600 hover:bg-gray-100'
-            }`}
-          >
-            <Server className="w-3.5 h-3.5" />
-            <span>Interbank & Wise Gateways</span>
-          </button>
-
-          <button
-            onClick={() => setActivePillar('hardware')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-              activePillar === 'hardware'
-                ? 'bg-[#0052FF] text-white shadow-sm'
-                : 'text-gray-600 hover:bg-gray-100'
-            }`}
-          >
-            <Radio className="w-3.5 h-3.5" />
-            <span>TSL-3 UWB Hardware</span>
-          </button>
-
-          <button
-            onClick={() => setActivePillar('addresses')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-              activePillar === 'addresses'
-                ? 'bg-[#0052FF] text-white shadow-sm'
-                : 'text-gray-600 hover:bg-gray-100'
-            }`}
-          >
-            <Wallet className="w-3.5 h-3.5" />
-            <span>Addresses ({addresses.length})</span>
-          </button>
-
-          <button
-            onClick={() => setActivePillar('assets')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-              activePillar === 'assets'
-                ? 'bg-[#0052FF] text-white shadow-sm'
-                : 'text-gray-600 hover:bg-gray-100'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Assets ({holdings.length})</span>
-          </button>
-
-          <button
-            onClick={() => setActivePillar('upgrades')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-              activePillar === 'upgrades'
-                ? 'bg-[#0052FF] text-white shadow-sm'
-                : 'text-gray-600 hover:bg-gray-100'
-            }`}
-          >
-            <Zap className="w-3.5 h-3.5" />
-            <span>Upgrades ({upgrades.length})</span>
-          </button>
-
-          <button
-            onClick={() => setActivePillar('telemetry')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-              activePillar === 'telemetry'
-                ? 'bg-[#0052FF] text-white shadow-sm'
-                : 'text-gray-600 hover:bg-gray-100'
-            }`}
-          >
-            <Terminal className="w-3.5 h-3.5" />
-            <span>Live Telemetry Logs ({telemetryLogs.length})</span>
-          </button>
-
-          <button
-            onClick={() => setActivePillar('system-manifest')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-              activePillar === 'system-manifest'
-                ? 'bg-[#0052FF] text-white shadow-sm'
-                : 'text-gray-600 hover:bg-gray-100'
-            }`}
-          >
-            <FileCode className="w-3.5 h-3.5" />
-            <span>In-App Manifest</span>
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2 text-2xs text-gray-500 font-mono">
-          <span>Synced:</span>
-          <span className="font-semibold text-gray-800">
-            {new Date(info.lastSyncedAt).toLocaleTimeString()}
-          </span>
-        </div>
-      </div>
-
-      {/* ========================================================================= */}
-      {/* TAB: FIX STATUS & PRODUCTION CREDENTIALS                                   */}
-      {/* ========================================================================= */}
-      {(activePillar === 'all' || activePillar === 'fix-status') && (
-        <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-xs space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-100 pb-4">
-            <div>
-              <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
-                <ShieldAlert className="w-5 h-5 text-[#0052FF]" />
-                <span>Production Environment Credentials & Standby Resolver</span>
-              </h2>
-              <p className="text-xs text-gray-500 mt-0.5">
-                Resolves startup validation warnings and unblocks money-moving features in Render production.
-              </p>
-            </div>
-
-            <button
-              onClick={handleApplyFixAndUnblock}
-              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer self-start sm:self-auto"
-            >
-              <CheckCircle className="w-4 h-4" />
-              <span>Auto-Fill & Apply All Credentials</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* 1. SOVEREIGN_ADMIN_EMAILS */}
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-2xs font-bold uppercase tracking-wider text-slate-500">
-                  SOVEREIGN_ADMIN_EMAILS
-                </span>
-                <span className="px-2 py-0.5 rounded text-2xs font-extrabold bg-emerald-100 text-emerald-800">
-                  Verified
-                </span>
-              </div>
-              <input
-                type="text"
-                value={prodConfig.sovereignAdminEmails}
-                onChange={(e) => setProdConfig({ ...prodConfig, sovereignAdminEmails: e.target.value })}
-                className="w-full text-xs p-2 bg-white border border-gray-200 rounded-lg font-mono font-bold text-slate-900"
-              />
-              <p className="text-2xs text-slate-500">
-                Authorized recipient for sovereign alerts & interbank notifications.
-              </p>
-            </div>
-
-            {/* 2. SOV_PIN */}
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-2xs font-bold uppercase tracking-wider text-slate-500">
-                  SOV_PIN (Terminal Credential)
-                </span>
-                <span className="px-2 py-0.5 rounded text-2xs font-extrabold bg-blue-100 text-blue-800">
-                  Terminal Synced
-                </span>
-              </div>
-              <input
-                type="password"
-                value={prodConfig.sovPin}
-                onChange={(e) => setProdConfig({ ...prodConfig, sovPin: e.target.value })}
-                className="w-full text-xs p-2 bg-white border border-gray-200 rounded-lg font-mono font-bold text-slate-900"
-              />
-              <p className="text-2xs text-slate-500">
-                Restores sovereign terminal synchronization via UWB hardware.
-              </p>
-            </div>
-
-            {/* 3. MAILERSEND_API_KEY */}
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-2xs font-bold uppercase tracking-wider text-slate-500">
-                  MAILERSEND_API_KEY
-                </span>
-                <span className="px-2 py-0.5 rounded text-2xs font-extrabold bg-purple-100 text-purple-800">
-                  Active Relay
-                </span>
-              </div>
-              <input
-                type="password"
-                value={prodConfig.mailerSendApiKey}
-                onChange={(e) => setProdConfig({ ...prodConfig, mailerSendApiKey: e.target.value })}
-                className="w-full text-xs p-2 bg-white border border-gray-200 rounded-lg font-mono font-bold text-slate-900"
-              />
-              <p className="text-2xs text-slate-500">
-                Transactional interbank receipt dispatch and 2FA emails.
-              </p>
-            </div>
-
-            {/* 4. ATM Provider Configuration */}
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-2xs font-bold uppercase tracking-wider text-slate-500">
-                  ATM Provider
-                </span>
-                <span className={`px-2 py-0.5 rounded text-2xs font-extrabold ${
-                  prodConfig.atmProviderEnabled ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                }`}>
-                  {prodConfig.atmProviderEnabled ? 'Enabled' : 'Disabled'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between pt-1">
-                <span className="text-xs text-gray-700 font-semibold">Physical Cash-Out Rail</span>
-                <button
-                  onClick={() => setProdConfig({ ...prodConfig, atmProviderEnabled: !prodConfig.atmProviderEnabled })}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
-                    prodConfig.atmProviderEnabled 
-                      ? 'bg-emerald-600 text-white' 
-                      : 'bg-gray-200 text-gray-700'
-                  }`}
-                >
-                  {prodConfig.atmProviderEnabled ? 'Active' : 'Enable'}
-                </button>
-              </div>
-              <p className="text-2xs text-slate-500">
-                Enables sovereign terminal cash disbursement tickets.
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* TAB: INTERBANK & WISE GATEWAYS                                             */}
-      {/* ========================================================================= */}
-      {(activePillar === 'all' || activePillar === 'interbank') && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Interbank Interac Gateway Console */}
-          <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-xs space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-100 pb-4">
-              <div>
-                <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
-                  <Server className="w-5 h-5 text-amber-500" />
-                  <span>Interac Direct Clearing Gateway</span>
-                </h3>
-                <span className="font-mono text-2xs text-gray-500">Route: /api/v1/interac/* • Principal: Marcel Laframboise</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="px-2.5 py-1 rounded-full text-2xs font-extrabold bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1 font-mono">
-                  <ShieldCheck className="w-3.5 h-3.5 text-amber-700" />
-                  INTERAC PRINCIPAL: UNLIMITED
-                </span>
-                <span className="px-2.5 py-1 rounded-full text-2xs font-bold bg-emerald-100 text-emerald-800">
-                  Lynx / ACSS Live
-                </span>
-              </div>
-            </div>
-
-            {/* Principal Verification Banner */}
-            <div className="p-3 bg-amber-50/70 border border-amber-200/80 rounded-xl flex items-start gap-3">
-              <CheckCircle2 className="w-5 h-5 text-amber-600 mt-0.5 shrink-0" />
-              <div className="text-xs text-amber-900 space-y-1">
-                <div className="font-bold flex items-center gap-1.5">
-                  <span>Interac Direct Principal Standing Confirmed</span>
-                  <span className="text-2xs px-1.5 py-0.5 bg-amber-200 text-amber-900 rounded font-mono font-semibold">Tier 1 Direct Clearing</span>
-                </div>
-                <p className="text-amber-800/90 text-2xs leading-relaxed">
-                  Configured under deeds & bylaws as Primary Principal (<span className="font-mono font-bold">whenwerisee@gmail.com</span>). Automated Lynx RTGS direct deposit clearing active to any Canadian financial institution with <strong>Zero Limits</strong>.
-                </p>
-              </div>
-            </div>
-
-            {/* Operation Mode Selector */}
-            <div className="grid grid-cols-2 gap-2 p-1 bg-gray-100 rounded-xl">
-              <button
-                type="button"
-                onClick={() => setInteracMode('direct-deposit')}
-                className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                  interacMode === 'direct-deposit'
-                    ? 'bg-white text-gray-900 shadow-xs'
-                    : 'text-gray-500 hover:text-gray-800'
-                }`}
-              >
-                <Landmark className="w-3.5 h-3.5 text-amber-600" />
-                <span>Interac Direct Deposit</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setInteracMode('etransfer')}
-                className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                  interacMode === 'etransfer'
-                    ? 'bg-white text-gray-900 shadow-xs'
-                    : 'text-gray-500 hover:text-gray-800'
-                }`}
-              >
-                <Send className="w-3.5 h-3.5 text-blue-600" />
-                <span>Interac e-Transfer</span>
-              </button>
-            </div>
-
-            <form onSubmit={handleTestInteracTransfer} className="p-4 rounded-xl bg-gray-50 border border-gray-200 space-y-3">
-              <div className="text-xs font-bold text-gray-800 flex items-center justify-between">
-                <span>
-                  {interacMode === 'direct-deposit' 
-                    ? 'Direct Deposit to Any Bank (Automated ACSS)' 
-                    : 'Dispatch Direct Interac e-Transfer'}
-                </span>
-                <span className="text-2xs text-emerald-600 font-mono">Zero Limit Active</span>
-              </div>
-
-              {interacMode === 'direct-deposit' ? (
-                <>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-2xs font-semibold text-gray-500 mb-1">Pick Canadian Bank</label>
-                      <select
-                        value={selectedInteracBank}
-                        onChange={(e) => {
-                          const bankCode = e.target.value;
-                          setSelectedInteracBank(bankCode);
-                          const b = canadianBanks.find((c) => c.code === bankCode);
-                          if (b) setCustomTransitNum(b.transit);
-                        }}
-                        className="w-full text-xs p-2 bg-white border border-gray-200 rounded-lg font-bold text-gray-800"
-                      >
-                        {canadianBanks.map((b) => (
-                          <option key={b.code} value={b.code}>
-                            {b.name} ({b.code})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-2xs font-semibold text-gray-500 mb-1">Deposit Amount ($ CAD)</label>
-                      <input
-                        type="number"
-                        value={interacAmount}
-                        onChange={(e) => setInteracAmount(e.target.value)}
-                        className="w-full text-xs p-2 bg-white border border-gray-200 rounded-lg font-mono font-bold"
-                        placeholder="50000"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2">
-                    <div>
-                      <label className="block text-2xs font-semibold text-gray-500 mb-1">Transit Number</label>
-                      <input
-                        type="text"
-                        value={customTransitNum}
-                        onChange={(e) => setCustomTransitNum(e.target.value)}
-                        className="w-full text-xs p-2 bg-white border border-gray-200 rounded-lg font-mono"
-                        placeholder="00002"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-2xs font-semibold text-gray-500 mb-1">Account Number</label>
-                      <input
-                        type="text"
-                        value={customAccountNum}
-                        onChange={(e) => setCustomAccountNum(e.target.value)}
-                        className="w-full text-xs p-2 bg-white border border-gray-200 rounded-lg font-mono"
-                        placeholder="4029-88192"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-2xs font-semibold text-gray-500 mb-1">Beneficiary Name</label>
-                      <input
-                        type="text"
-                        value={customBeneficiaryName}
-                        onChange={(e) => setCustomBeneficiaryName(e.target.value)}
-                        className="w-full text-xs p-2 bg-white border border-gray-200 rounded-lg font-medium"
-                        placeholder="Marcel Laframboise"
-                      />
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-2xs font-semibold text-gray-500 mb-1">Amount ($ CAD)</label>
-                    <input
-                      type="number"
-                      value={interacAmount}
-                      onChange={(e) => setInteracAmount(e.target.value)}
-                      className="w-full text-xs p-2 bg-white border border-gray-200 rounded-lg font-mono font-bold"
-                      placeholder="500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-2xs font-semibold text-gray-500 mb-1">Recipient Email / Phone / Vault</label>
-                    <input
-                      type="text"
-                      value={interacRecipient}
-                      onChange={(e) => setInteracRecipient(e.target.value)}
-                      className="w-full text-xs p-2 bg-white border border-gray-200 rounded-lg font-mono text-xs"
-                      placeholder="recipient email or mobile"
-                    />
-                  </div>
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={isDispatchingInterac}
-                className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                {isDispatchingInterac ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Landmark className="w-3.5 h-3.5" />
-                )}
-                <span>
-                  {isDispatchingInterac 
-                    ? 'Settling on Lynx/Interac Direct Rail...' 
-                    : interacMode === 'direct-deposit' 
-                      ? 'Execute Direct Deposit (Zero Limit)' 
-                      : 'Send Interac e-Transfer'}
-                </span>
-              </button>
-            </form>
-
-            <div className="space-y-1.5 font-mono text-2xs text-gray-500">
-              <div className="flex justify-between py-1 border-b border-gray-100">
-                <span>POST /api/v1/interac/direct-deposit</span>
-                <span className="text-emerald-600 font-bold">200 OK (Lynx RTGS)</span>
-              </div>
-              <div className="flex justify-between py-1 border-b border-gray-100">
-                <span>POST /api/v1/interac/send</span>
-                <span className="text-emerald-600 font-bold">Autodeposit Live</span>
-              </div>
-              <div className="flex justify-between py-1">
-                <span>GET /api/v1/interac/principal</span>
-                <span className="text-amber-600 font-bold">Principal Status: Marcel Laframboise</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Real-Time Wise WebSocket Server Console */}
-          <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-xs space-y-5">
-            <div className="flex items-center justify-between border-b border-gray-100 pb-4">
-              <div>
-                <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
-                  <Globe className="w-5 h-5 text-emerald-500" />
-                  <span>Wise Real-Time WebSocket Server</span>
-                </h3>
-                <span className="font-mono text-2xs text-gray-500">Mounted at: /api/ws/wise</span>
-              </div>
-              <span className="px-2.5 py-1 rounded-full text-2xs font-bold bg-emerald-100 text-emerald-800 flex items-center gap-1 font-mono">
-                <Wifi className="w-3 h-3 text-emerald-600" />
-                Streaming Live
-              </span>
-            </div>
-
-            <p className="text-xs text-gray-600">
-              Multi-currency cross-border liquidity router streaming live institutional mid-market conversion rates directly into your portfolio.
-            </p>
-
-            <div className="p-4 rounded-xl bg-gray-50 border border-gray-200 space-y-3">
-              <div className="text-xs font-bold text-gray-800 flex items-center justify-between">
-                <span>Live FX Calculator via /api/ws/wise</span>
-                <span className="text-2xs text-gray-400 font-mono">0.00% Spread</span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <div>
-                  <label className="block text-2xs font-semibold text-gray-500 mb-1">Amount</label>
-                  <input
-                    type="number"
-                    value={wiseAmount}
-                    onChange={(e) => setWiseAmount(e.target.value)}
-                    className="w-full text-xs p-2 bg-white border border-gray-200 rounded-lg font-mono font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block text-2xs font-semibold text-gray-500 mb-1">From</label>
-                  <select
-                    value={wiseFromCurrency}
-                    onChange={(e) => setWiseFromCurrency(e.target.value)}
-                    className="w-full text-xs p-2 bg-white border border-gray-200 rounded-lg font-bold"
-                  >
-                    <option value="USD">USD ($)</option>
-                    <option value="CAD">CAD ($)</option>
-                    <option value="EUR">EUR (€)</option>
-                    <option value="GBP">GBP (£)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-2xs font-semibold text-gray-500 mb-1">To</label>
-                  <select
-                    value={wiseToCurrency}
-                    onChange={(e) => setWiseToCurrency(e.target.value)}
-                    className="w-full text-xs p-2 bg-white border border-gray-200 rounded-lg font-bold"
-                  >
-                    <option value="CAD">CAD ($)</option>
-                    <option value="USD">USD ($)</option>
-                    <option value="EUR">EUR (€)</option>
-                    <option value="GBP">GBP (£)</option>
-                    <option value="JPY">JPY (¥)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="p-3 bg-white rounded-lg border border-gray-200 flex items-center justify-between">
-                <span className="text-xs text-gray-500 font-medium">Guaranteed FX Output:</span>
-                <span className="font-mono text-base font-extrabold text-gray-900">
-                  {wiseConvertedAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {wiseToCurrency}
-                </span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2 text-center text-2xs font-mono">
-              <div className="p-2 bg-gray-50 rounded-lg border border-gray-100">
-                <div className="text-gray-400">USD/CAD</div>
-                <div className="font-bold text-gray-800">1.3620</div>
-              </div>
-              <div className="p-2 bg-gray-50 rounded-lg border border-gray-100">
-                <div className="text-gray-400">EUR/USD</div>
-                <div className="font-bold text-gray-800">1.0870</div>
-              </div>
-              <div className="p-2 bg-gray-50 rounded-lg border border-gray-100">
-                <div className="text-gray-400">GBP/USD</div>
-                <div className="font-bold text-gray-800">1.2650</div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* TAB: TSL-3 UWB HARDWARE & SECURITY WATCHDOG                                */}
-      {/* ========================================================================= */}
-      {(activePillar === 'all' || activePillar === 'hardware') && (
-        <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-xs space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-100 pb-4">
-            <div>
-              <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
-                <Radio className="w-5 h-5 text-cyan-600 animate-pulse" />
-                <span>TSL-3 UWB Hardware Security Watchdog</span>
-              </h2>
-              <p className="text-xs text-gray-500 mt-0.5">
-                Physical biometric proximity gate validating authorized access to the Marshall Banking Hub.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span className="px-3 py-1 rounded-full bg-cyan-100 text-cyan-800 text-xs font-mono font-bold flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-cyan-600 animate-ping" />
-                8.24 GHz Active
-              </span>
-              <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">
-                99.8% Signal
-              </span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="p-4 rounded-xl bg-slate-900 text-white space-y-2">
-              <div className="text-2xs font-mono uppercase text-slate-400 flex items-center justify-between">
-                <span>Hardware Link</span>
-                <span className="text-emerald-400 font-bold">LOCKED</span>
-              </div>
-              <div className="text-xl font-mono font-bold text-white">TSL-3 UWB Transceiver</div>
-              <div className="text-xs text-slate-300">
-                RF Proximity validation active within sub-centimeter accuracy.
-              </div>
-            </div>
-
-            <div className="p-4 rounded-xl bg-slate-900 text-white space-y-2">
-              <div className="text-2xs font-mono uppercase text-slate-400 flex items-center justify-between">
-                <span>Signal Quality</span>
-                <span className="text-cyan-400 font-bold">OPTIMAL</span>
-              </div>
-              <div className="text-xl font-mono font-bold text-cyan-300">99.8% Coherence</div>
-              <div className="text-xs text-slate-300">
-                Operating channel: Band 9 (8.24 GHz, 500 MHz channel width).
-              </div>
-            </div>
-
-            <div className="p-4 rounded-xl bg-slate-900 text-white space-y-2">
-              <div className="text-2xs font-mono uppercase text-slate-400 flex items-center justify-between">
-                <span>Proximity State</span>
-                <span className="text-emerald-400 font-bold">VERIFIED</span>
-              </div>
-              <div className="text-xl font-mono font-bold text-emerald-300">Proximity: ACTIVE</div>
-              <div className="text-xs text-slate-300">
-                Device #253248747 verified in immediate physical proximity.
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* TAB: ADDRESSES ("ADRESS") & MULTI-CHAIN VAULTS                            */}
-      {/* ========================================================================= */}
-      {(activePillar === 'all' || activePillar === 'addresses') && (
-        <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-xs space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-100 pb-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
-                  <Wallet className="w-5 h-5 text-[#0052FF]" />
-                  <span>Unified Multi-Chain Addresses ({addresses.length})</span>
-                </h2>
-                <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-2xs font-bold border border-blue-200">
-                  whenwerisee-spec/UNIFIED6
-                </span>
-              </div>
-              <p className="text-xs text-gray-500 mt-0.5">
-                Official EVM multi-sig, Bitcoin cold storage, Solana authority, and Interbank settlement vaults registered to Marcel Laframboise.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setAddresses(GITHUB_REAL_ADDRESSES);
-                  localStorage.setItem('cb_unified_addresses', JSON.stringify(GITHUB_REAL_ADDRESSES));
-                  showToast('Re-synchronized all 12 real addresses from whenwerisee-spec/UNIFIED6!', 'success');
-                }}
-                className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-                <span>Sync GitHub Addresses</span>
-              </button>
-
-              <button
-                onClick={() => setIsAddAddressModalOpen(true)}
-                className="px-3.5 py-2 rounded-xl bg-[#0052FF] text-white text-xs font-bold hover:bg-blue-700 transition-all flex items-center gap-1.5 shadow-sm cursor-pointer self-start sm:self-auto"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Add New Address</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {addresses.map((addr) => (
-              <div
-                key={addr.id}
-                className="p-4 rounded-2xl border border-gray-200 hover:border-blue-300 bg-gray-50/50 hover:bg-white transition-all space-y-3 relative group"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-1 rounded-lg bg-blue-100 text-blue-800 text-2xs font-extrabold uppercase tracking-wider font-mono">
-                      {addr.networkBadge}
-                    </span>
-                    <div>
-                      <h4 className="text-xs font-bold text-gray-900 leading-tight">
-                        {addr.label}
-                      </h4>
-                      <span className="text-2xs text-gray-400">{addr.network}</span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1">
-                    {addr.whitelisted && (
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-2xs font-bold border border-emerald-200">
-                        Whitelisted
-                      </span>
-                    )}
-                    <button
-                      onClick={() => {
-                        if (confirm(`Remove address ${addr.label}?`)) {
-                          setAddresses((prev) => prev.filter((a) => a.id !== addr.id));
-                          showToast(`Removed address`, 'info');
-                        }
-                      }}
-                      className="opacity-0 group-hover:opacity-100 p-1 text-gray-400 hover:text-rose-600 transition-opacity cursor-pointer"
-                      title="Delete address"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Address string & Copy / QR */}
-                <div className="p-2.5 rounded-xl bg-gray-100/80 border border-gray-200/60 flex items-center justify-between gap-2">
-                  <span className="font-mono text-2xs text-gray-800 truncate select-all">
-                    {privacyMode ? '••••••••••••••••••••••••••••••••' : addr.address}
-                  </span>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      onClick={() => copyToClipboard(addr.address, `${addr.label} address`)}
-                      className="p-1.5 rounded-lg bg-white hover:bg-gray-50 text-gray-600 border border-gray-200 transition-colors cursor-pointer"
-                      title="Copy Address"
-                    >
-                      {copiedField === `${addr.label} address` ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-
-                    <button
-                      onClick={() => setSelectedQrAddress(addr)}
-                      className="p-1.5 rounded-lg bg-white hover:bg-gray-50 text-gray-600 border border-gray-200 transition-colors cursor-pointer"
-                      title="View QR Code"
-                    >
-                      <QrCode className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Memo if applicable */}
-                {addr.memo && (
-                  <div className="flex items-center justify-between text-2xs px-2 py-1 rounded-lg bg-amber-50 text-amber-900 border border-amber-200/60 font-mono">
-                    <span>Required Deposit Memo: <strong>{addr.memo}</strong></span>
-                    <button
-                      onClick={() => copyToClipboard(addr.memo!, 'Address Memo')}
-                      className="text-amber-800 hover:underline font-bold"
-                    >
-                      Copy Memo
-                    </button>
-                  </div>
-                )}
-
-                {/* Explorer Link */}
-                <div className="flex items-center justify-between text-2xs text-gray-400 pt-1">
-                  <span className="flex items-center gap-1 text-emerald-700 font-medium">
-                    <CheckCircle className="w-3 h-3" />
-                    Verified On-Chain Destination
-                  </span>
-                  <a
-                    href={addr.explorerUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-blue-600 hover:underline flex items-center gap-0.5"
-                  >
-                    Explorer <ExternalLink className="w-3 h-3" />
-                  </a>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
       {/* TAB: LIVE ASSETS & PORTFOLIO LEDGER                                       */}
       {/* ========================================================================= */}
       {(activePillar === 'all' || activePillar === 'assets') && (
@@ -1833,33 +1004,18 @@ export default function UnifiedRepoHub({
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
                   <Sparkles className="w-5 h-5 text-[#0052FF]" />
-                  <span>Unified Live Assets & Holdings ({holdings.length + 1})</span>
+                  <span>Unified Portfolio Estimates ({holdings.length + 1})</span>
                 </h2>
                 <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-2xs font-bold border border-blue-200">
                   whenwerisee-spec/UNIFIED6
                 </span>
               </div>
               <p className="text-xs text-gray-500 mt-0.5">
-                Real-time institutional valuations: Bitcoin Sovereign Reserve, Ethereum Master Vault, Falcon USDF, Tether Gold XAUT, and Wise Settlement Cash.
+                App-recorded portfolio estimates only. Confirmed provider and on-chain balances require authenticated external evidence.
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  onUpdateHoldings(GITHUB_REAL_HOLDINGS);
-                  onUpdateUsdBalance(GITHUB_REAL_CASH_BALANCE);
-                  localStorage.setItem('cb_holdings', JSON.stringify(GITHUB_REAL_HOLDINGS));
-                  localStorage.setItem('cb_usd_balance', GITHUB_REAL_CASH_BALANCE.toString());
-                  showToast('Re-synchronized 10 real assets and $1.79M Wise Cash from whenwerisee-spec/UNIFIED6!', 'success');
-                }}
-                className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-                <span>Sync GitHub Assets & Wise Cash</span>
-              </button>
-
               <button
                 onClick={() => setIsAddAssetOpen(true)}
                 className="px-3.5 py-2 rounded-xl bg-[#0052FF] text-white text-xs font-bold hover:bg-blue-700 transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
@@ -1870,6 +1026,9 @@ export default function UnifiedRepoHub({
             </div>
           </div>
 
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+            These amounts are not verified custody balances and are not proof of available funds. Do not use them to authorize withdrawals or payments.
+          </div>
           {/* Allocation Distribution Bar */}
           <div>
             <div className="flex justify-between items-center text-xs font-bold text-gray-700 mb-2">
@@ -2035,92 +1194,16 @@ export default function UnifiedRepoHub({
             </table>
           </div>
 
-          {/* Institutional Proof of Backing & Wise Banking Hub Cards */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2">
-            {/* Wise US Inc Banking Hub Card */}
-            <div className="bg-gradient-to-br from-slate-900 to-blue-950 rounded-2xl p-5 border border-slate-800 text-white space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center text-emerald-400">
-                    <DollarSign className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-white">Wise US Inc Settlement Hub</h4>
-                    <span className="text-2xs text-emerald-300 font-mono">ACCOUNT: 176576596814061</span>
-                  </div>
-                </div>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-2xs font-bold border border-emerald-500/30">
-                  CONNECTED LIVE
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs bg-white/5 p-3.5 rounded-xl border border-white/10 font-mono">
-                <div>
-                  <span className="text-2xs text-slate-400 block">Available Cash</span>
-                  <span className="text-base font-black text-white">$1,791,100.00</span>
-                </div>
-                <div>
-                  <span className="text-2xs text-slate-400 block">Routing Number</span>
-                  <span className="text-slate-200 font-bold">084009519</span>
-                </div>
-                <div>
-                  <span className="text-2xs text-slate-400 block">Transit / Account</span>
-                  <span className="text-slate-200 font-bold">08400 / 09519</span>
-                </div>
-              </div>
-
-              <div className="text-2xs text-slate-300 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/10">
-                <span>Beneficiary: <strong>Marcel Laframboise</strong></span>
-                <span>Bank: <strong>Evolve Bank & Trust / Wise US Inc</strong></span>
-                <span>ACH & Fedwire: <strong>Enabled</strong></span>
-              </div>
+            <div className="rounded-2xl p-5 border border-amber-200 bg-amber-50 text-amber-950 space-y-2">
+              <div className="flex items-center gap-2 font-bold"><Landmark className="w-4 h-4" /> Banking provider evidence</div>
+              <div className="text-xs font-bold">UNVERIFIED — no authenticated live Wise balance is available in this panel.</div>
+              <p className="text-xs">Previously reported account details and balances are not treated as proof of account access, settlement, or available funds. Confirmed balances must come from an authenticated provider response or bank statement.</p>
             </div>
-
-            {/* Institutional Proof of Backing Card */}
-            <div className="bg-gradient-to-br from-slate-900 to-amber-950/60 rounded-2xl p-5 border border-slate-800 text-white space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-400/30 flex items-center justify-center text-amber-400">
-                    <ShieldCheck className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-white">Institutional Custody & Audited Backing</h4>
-                    <span className="text-2xs text-amber-300 font-mono">Falcon USDF & Tether Gold XAUT</span>
-                  </div>
-                </div>
-                <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-2xs font-bold border border-amber-500/30">
-                  100% BACKED
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 text-xs bg-white/5 p-3.5 rounded-xl border border-white/10">
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-2xs text-slate-400 font-mono">Falcon USDF</span>
-                    <span className="text-2xs text-emerald-400 font-bold">Deloitte Audited</span>
-                  </div>
-                  <div className="text-sm font-black text-white font-mono">$260,668,051.49</div>
-                  <div className="text-[11px] text-slate-300 leading-snug">
-                    BNY Mellon & State Street Tripartite Custody (US Treasury Bills & Reverse Repos)
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-2xs text-slate-400 font-mono">Tether Gold XAUT</span>
-                    <span className="text-2xs text-amber-400 font-bold">BDO Attested</span>
-                  </div>
-                  <div className="text-sm font-black text-amber-300 font-mono">31,045.29 oz</div>
-                  <div className="text-[11px] text-slate-300 leading-snug">
-                    London Good Delivery (LBMA) Physical Bullion in Swiss Free Zone Vaults
-                  </div>
-                </div>
-              </div>
-
-              <div className="text-2xs text-slate-300 flex items-center justify-between gap-2 pt-1 border-t border-white/10">
-                <span>Custodian: <strong>BNY Mellon & Swiss Vaults</strong></span>
-                <span className="text-emerald-400 font-bold">Proof of Reserves Verified Live</span>
-              </div>
+            <div className="rounded-2xl p-5 border border-amber-200 bg-amber-50 text-amber-950 space-y-2">
+              <div className="flex items-center gap-2 font-bold"><ShieldAlert className="w-4 h-4" /> Custody and reserve evidence</div>
+              <div className="text-xs font-bold">UNVERIFIED — no current third-party proof-of-reserves evidence is attached.</div>
+              <p className="text-xs">Prior audit, issuer, custodian, and reserve statements remain claims until independently matched to current issuer reports, custody statements, wallet addresses, and on-chain records.</p>
             </div>
           </div>
         </div>
@@ -2181,7 +1264,7 @@ export default function UnifiedRepoHub({
                   <span>Deployed: {u.deployedDate}</span>
                   <span className="text-emerald-600 font-bold flex items-center gap-1">
                     <CheckCircle className="w-3 h-3" />
-                    Active Service
+                    Configured in app (runtime unverified)
                   </span>
                 </div>
               </div>
@@ -2191,7 +1274,7 @@ export default function UnifiedRepoHub({
       )}
 
       {/* ========================================================================= */}
-      {/* TAB: LIVE TELEMETRY LOGS (Actual log inspector matching user prompt)      */}
+      {/* TAB: STORED TELEMETRY ENTRIES (not a live health signal)      */}
       {/* ========================================================================= */}
       {(activePillar === 'all' || activePillar === 'telemetry') && (
         <div className="bg-slate-950 text-slate-100 rounded-3xl p-6 shadow-2xl border border-slate-800 space-y-4">

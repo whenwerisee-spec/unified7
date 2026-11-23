@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, ShieldCheck, Download, FileCode, CheckCircle2, Landmark, Copy, Check, ArrowRight, ExternalLink } from 'lucide-react';
+import { X, ShieldCheck, Download, FileCode, CheckCircle2, Landmark, Copy, Check, ArrowRight, ShieldAlert } from 'lucide-react';
 import { InterbankConnectionPathDiagram } from './InterbankConnectionPathDiagram.js';
 import { generateIso20022Pacs008Xml } from '../lib/iso20022-generator.js';
 
@@ -144,7 +144,7 @@ export const WireTransactionDetailModal: React.FC<WireTransactionDetailModalProp
           </div>
 
           <div className="p-3 bg-slate-900 border border-slate-800 rounded-xl font-mono text-[11px] space-y-1">
-            <span className="text-slate-500 block">SHA-256 HMAC DIGITAL INTEGRITY SEAL:</span>
+            <span className="text-slate-500 block">REPORTED HMAC SEAL (not independently verified):</span>
             <span className="text-cyan-400 font-bold break-all">{tx.hmacSeal}</span>
           </div>
         </div>
@@ -168,15 +168,10 @@ export const WireTransactionDetailModal: React.FC<WireTransactionDetailModalProp
               <span>Export pacs.008 XML</span>
             </button>
 
-            <a
-              href={`https://unified7-wszf.onrender.com/verify-wire/${tx.clearingRef}`}
-              target="_blank"
-              rel="noreferrer"
-              className="flex-1 sm:flex-none px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold shadow transition flex items-center justify-center space-x-2"
-            >
-              <ExternalLink className="w-4 h-4" />
-              <span>Verify Online</span>
-            </a>
+            <div className="flex-1 sm:flex-none px-4 py-2.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs font-bold flex items-center justify-center space-x-2">
+              <ShieldAlert className="w-4 h-4" />
+              <span>Online verification unavailable</span>
+            </div>
           </div>
         </div>
       </div>

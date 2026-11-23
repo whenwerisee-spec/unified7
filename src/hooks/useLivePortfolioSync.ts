@@ -29,8 +29,19 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
       setSyncing(true);
       const provider = new ethers.BrowserProvider((window as any).ethereum);
 
-      const targetAddress = activeAddresses.connectedWallet || activeAddresses.selectedVault || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e';
-      if (targetAddress && ethers.isAddress(targetAddress)) {
+      const targetAddress = activeAddresses.connectedWallet;
+      if (!targetAddress || !ethers.isAddress(targetAddress)) return;
+      const connectedAccounts = await provider.send('eth_accounts', []);
+      if (!Array.isArray(connectedAccounts) || !connectedAccounts.some((account: string) => account.toLowerCase() === targetAddress.toLowerCase())) {
+        console.warn('[PortfolioSync] Selected address is not exposed by the connected wallet; refusing to read it as the user's wallet.');
+        return;
+      }
+      const network = await provider.getNetwork();
+      if (network.chainId !== 1n) {
+        console.warn('[PortfolioSync] Balance polling is configured for Ethereum mainnet only; current chain is', network.chainId.toString());
+        return;
+      }
+      if (ethers.isAddress(targetAddress)) {
         const bal = await provider.getBalance(targetAddress);
         const ethFormatted = parseFloat(ethers.formatEther(bal));
 
@@ -41,9 +52,8 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
 
         const tokensToSync = [
           { symbol: 'USDC', address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48' },
-          { symbol: 'USDF', address: '0x32F7159c940E20D5aD0C92233f001716962A562B' }, // USDF Placeholder
-          { symbol: 'XAUT', address: '0x68749665e9333944b33c378e9060000000000000' } // XAUT Placeholder
-        ];
+
+        ].filter((token) => token.symbol === 'USDC');
 
         const tokenResults: Record<string, { amount: number; depositAddress: string }> = {
           ETH: {

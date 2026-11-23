@@ -437,7 +437,11 @@ function ensureFreshIntegrityReport() {
   return latestIntegrityReport;
 }
 
-function requireLedgerIntegrityForMoneyMovement(_req: any, res: any, next: any) {
+function requireLedgerIntegrityForMoneyMovement(req: any, res: any, next: any) {
+  if (req.user?.mfa !== true) {
+    return res.status(403).json({ error: 'MFA_REQUIRED', message: 'A verified MFA session is required for money movement.' });
+  }
+
   if (!enforceIntegrityBlock) return next();
 
   const report = ensureFreshIntegrityReport();
@@ -592,14 +596,11 @@ const integrityTimer = setInterval(() => runLedgerIntegrityCheck('interval'), in
 (integrityTimer as any)?.unref?.();
 
 // Route contract endpoint kept for security test and middleware chain validation.
-withdrawalRouter.post('/disburse', (req: any, res: any) => {
-  if (!req.user) {
-    return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Authentication required' });
-  }
-  if (req.user.mfa !== true) {
-    return res.status(403).json({ error: 'MFA_REQUIRED', message: 'MFA verification required' });
-  }
-  return res.status(200).json({ ok: true, message: 'Withdrawal disburse endpoint ready' });
+withdrawalRouter.post('/disburse', requireRouterAuth, (_req: any, res: any) => {
+  return res.status(501).json({
+    error: 'DISBURSEMENT_NOT_CONNECTED',
+    message: 'This route is a contract placeholder only. No payout was initiated.'
+  });
 });
 
 let wiseApiEngine: WiseApiEngine | null = null;
@@ -634,34 +635,38 @@ function requireRouterAuth(req: any, res: any, next: any) {
     return next();
   }
 
+  const jwtSecret = String(process.env.JWT_SECRET || '').trim();
+  if (!jwtSecret) {
+    return res.status(503).json({
+      error: 'AUTH_NOT_CONFIGURED',
+      message: 'Session verification is unavailable because JWT_SECRET is not configured.'
+    });
+  }
+
   const token = req.headers?.authorization?.startsWith('Bearer ')
     ? req.headers.authorization.substring(7).trim()
     : (req.cookies?.cb_session || null);
 
-  if (token) {
-    try {
-      const jwtSecret = process.env.JWT_SECRET || 'sovereign-super-secret-jwt-key-change-in-production-2026';
-      const decoded = jwt.verify(token, jwtSecret) as any;
-      if (decoded && decoded.sub) {
-        req.user = {
-          id: decoded.sub,
-          email: decoded.email || 'mlaframboisemm@gmail.com',
-          name: decoded.name || 'Marcel Laframboise'
-        };
-        trackSessionDurabilityContext(req);
-        return next();
-      }
-    } catch (_) {}
+  if (!token) {
+    return res.status(401).json({ error: 'UNAUTHORIZED', message: 'A valid authenticated session is required.' });
   }
 
-  const headerUserId = String(req.header('X-User-ID') || '').trim();
-  req.user = {
-    id: headerUserId || 'user_mlaframboisemm',
-    email: 'mlaframboisemm@gmail.com',
-    name: 'Marcel Laframboise'
-  };
-  trackSessionDurabilityContext(req);
-  return next();
+  try {
+    const decoded = jwt.verify(token, jwtSecret) as any;
+    if (!decoded || typeof decoded.sub !== 'string' || !decoded.sub.trim()) {
+      return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Session token has no authenticated subject.' });
+    }
+    req.user = {
+      id: decoded.sub,
+      email: typeof decoded.email === 'string' ? decoded.email : '',
+      name: typeof decoded.name === 'string' ? decoded.name : '',
+      mfa: decoded.mfa === true
+    };
+    trackSessionDurabilityContext(req);
+    return next();
+  } catch {
+    return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Session token is invalid or expired.' });
+  }
 }
 
 /**
@@ -842,13 +847,14 @@ withdrawalRouter.get('/wise/reconcile', requireRouterAuth, async (_req, res) => 
  * GET /api/withdrawal/settlements/poll
  * Background polling endpoint for finalized Interac e-Transfer and bank settlements
  */
-withdrawalRouter.get('/settlements/poll', (_req, res) => {
-  const sinceStr = _req.query.since ? String(_req.query.since) : null;
+withdrawalRouter.get('/settlements/poll', requireRouterAuth, (req: any, res: any) => {
+  const authenticatedUserId = String(req.user?.id || '').trim();
+  const sinceStr = req.query.since ? String(req.query.since) : null;
   const sinceTime = sinceStr ? new Date(sinceStr).getTime() : 0;
 
   let dbTxList: any[] = [];
   try {
-    dbTxList = (db.execute('SELECT * FROM transactions ORDER BY timestamp DESC LIMIT 30') as any[]) || [];
+    dbTxList = ((db.execute('SELECT * FROM transactions ORDER BY timestamp DESC LIMIT 100') as any[]) || []).filter((tx: any) => String(tx.userId || tx.user_id || '') === authenticatedUserId);
   } catch (err) {
     dbTxList = [];
   }
@@ -893,117 +899,21 @@ withdrawalRouter.get('/settlements/poll', (_req, res) => {
  * Receives bank return notifications, executes atomic double-entry re-credits,
  * and restores 100% of principal to treasury reserves in sovereigns_interbank_vault.db.
  */
-withdrawalRouter.post('/pacs004-payment-return', async (req: any, res: any) => {
-  const { originalTxId, returnReason, returnAmountCad, lynxPcrn } = req.body || {};
-  const amountCad = Number(returnAmountCad || 0);
-
-  if (!originalTxId) {
-    return res.status(400).json({ error: 'INVALID_PAYLOAD', message: 'originalTxId is required' });
-  }
-
-  const timestamp = new Date().toISOString();
-  const returnTxId = `pacs004_return_${Date.now()}`;
-  const details = {
-    originalTxId,
-    returnReason: returnReason || 'INTERBANK_RETURN_REACCOUNTING',
-    lynxPcrn: lynxPcrn || 'CA20261014LYNX9920182701',
-    returnedAt: timestamp
-  };
-
-  try {
-    // 1. Update original transaction status to REVERSED_TO_BALANCE
-    db.execute('UPDATE transactions SET status = ? WHERE id = ?', ['REVERSED_TO_BALANCE', originalTxId]);
-
-    // 2. Insert double-entry re-credit row
-    db.execute(
-      'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [
-        returnTxId,
-        'user_marcel_main',
-        'RECEIVE',
-        'CAD',
-        amountCad,
-        amountCad / 1.3622,
-        Date.now(),
-        JSON.stringify(details),
-        `return_hash_${Date.now()}`,
-        'completed',
-        'Manulife Bank Return Rail (*5740)',
-        'Sovereign Treasury Cash Pool'
-      ]
-    );
-
-    // 3. Log audit event
-    db.execute(
-      'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [
-        `audit_pacs004_${Date.now()}`,
-        'user_marcel_main',
-        'ISO20022_PACS004_PAYMENT_RETURN_PROCESSED',
-        Date.now(),
-        '127.0.0.1',
-        'REVERSED_AND_RESTORED',
-        `Processed ISO 20022 pacs.004 return for tx ${originalTxId}. Re-credited CAD $${amountCad.toFixed(2)} to Treasury Reserve. Lynx PCRN: ${details.lynxPcrn}`
-      ]
-    );
-
-    // 4. Send email notification
-    try {
-      await sendServerlessEmail({
-        category: 'TRANSACTION_RECEIPT',
-        recipientEmail: 'mlaframboisemm@gmail.com',
-        recipientName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-        subject: `[FUNDS RESTORED] ISO 20022 Payment Return Processed for Tx ${originalTxId}`,
-        title: 'Payment Return & Re-Credit Confirmation',
-        bodyText: `Dear MARCEL WILLIAM JOEY LAFRAMBOISE,\n\nThis confirms that an ISO 20022 pacs.004 payment return notification was received for transfer ${originalTxId}.\n\nRe-Credited Amount: CAD $${amountCad.toFixed(2)}\nReturn Reason: ${details.returnReason}\nLynx PCRN: ${details.lynxPcrn}\n\nYour 100% principal balance has been re-credited to your Sovereign Treasury Cash Pool.`,
-        metadata: details
-      });
-    } catch {
-      // Non-fatal if email service is in standby
-    }
-
-    return res.json({
-      success: true,
-      returnTxId,
-      originalTxId,
-      amountCad,
-      status: 'FUNDS_RESTORED_TO_BALANCE',
-      message: `ISO 20022 pacs.004 return processed. CAD $${amountCad.toFixed(2)} successfully re-credited to Sovereign Treasury Cash Pool.`
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'PACS004_PROCESSING_FAILED', message: err?.message || 'Payment return processing failed' });
-  }
+withdrawalRouter.post('/pacs004-payment-return', (_req: any, res: any) => {
+  return res.status(503).json({
+    error: 'PAYMENT_RETURN_WEBHOOK_DISABLED',
+    message: 'Unsigned payment-return requests cannot change transaction state or credit balances.'
+  });
 });
 
 /**
  * POST /api/withdrawal/initiate
  * Direct Bank Authorization & Interac Gateway Initiator for Manulife Bank and Canadian Financial Nodes
  */
-withdrawalRouter.post('/initiate', async (req: any, res: any) => {
-  const { bankId, amountCad } = req.body || {};
-  const amount = Number(amountCad || 0);
-
-  const bankNode = String(bankId || 'manulife').toLowerCase();
-  const timestamp = new Date().toISOString();
-  const sessionToken = `sov_bank_auth_${Date.now()}_${crypto.randomBytes(8).toString('hex')}`;
-
-  const manulifeUrl = 'https://www.manulifebank.ca';
-
-  writeAuditLog('DIRECT_BANK_AUTHORIZATION_INITIATED', 'success', {
-    bankNode,
-    amountCad: amount,
-    sessionToken,
-    timestamp
-  });
-
-  return res.json({
-    success: true,
-    bankId: bankNode,
-    bankName: bankNode.includes('manulife') ? 'Manulife Bank Primary (*5740)' : 'Canadian Financial Node',
-    authUrl: manulifeUrl,
-    authorizationToken: sessionToken,
-    status: 'AUTHORIZED_LIVE_CONNECTED',
-    message: `Direct banking session initialized for ${bankNode.toUpperCase()}. Redirecting to secure authorization portal.`
+withdrawalRouter.post('/initiate', (_req: any, res: any) => {
+  return res.status(503).json({
+    error: 'BANK_AUTHORIZATION_NOT_CONNECTED',
+    message: 'No bank authorization session or live bank transfer is created by this application endpoint.'
   });
 });
 
@@ -1025,47 +935,13 @@ withdrawalRouter.post('/wise/reconcile', requireRouterAuth, async (_req, res) =>
 // WISE CARD API STATE & DEDICATED ENDPOINTS
 // ==========================================
 
-const wiseCardState = {
-  id: 'card_wise_mastercard_9924',
-  last4: '9924',
-  brand: 'Mastercard',
-  type: 'Virtual Business',
-  status: 'ACTIVE',
-  holderName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-  expiry: '11/29',
-  limits: {
-    dailyTotal: { limit: 50000.00, spent: 213.00 },
-    dailyContactless: { limit: 10000.00, spent: 42.50 },
-    dailyAtm: { limit: 5000.00, spent: 0.00 },
-    monthlyTotal: { limit: 250000.00, spent: 213.00 },
-    singleTransaction: { limit: 25000.00, spent: 78.50 }
-  }
-};
-
-withdrawalRouter.get('/wise/card/details', requireRouterAuth, (_req, res) => {
-  res.json({
-    success: true,
-    card: wiseCardState,
-    balances: [
-      { currency: 'USD', amount: 2478350.00 },
-      { currency: 'CAD', amount: 185000.00 },
-      { currency: 'EUR', amount: 850000.00 }
-    ]
-  });
+const wiseCardUnavailable = (_req: any, res: any) => res.status(503).json({
+  success: false,
+  status: 'UNVERIFIED',
+  message: 'No authenticated Wise card issuer adapter is connected.'
 });
-
-withdrawalRouter.get('/wise/card/transactions', requireRouterAuth, (_req, res) => {
-  res.json({
-    success: true,
-    transactions: [
-      { id: 'pos_tx_1', merchantName: 'Apple Store Toronto', amount: -78.50, currency: 'USD', status: 'COMPLETED', date: new Date().toISOString() },
-      { id: 'pos_tx_2', merchantName: 'Starbucks Coffee', amount: -42.50, currency: 'USD', status: 'COMPLETED', date: new Date().toISOString() },
-      { id: 'pos_tx_3', merchantName: 'Uber Technologies', amount: -92.00, currency: 'USD', status: 'COMPLETED', date: new Date().toISOString() }
-    ]
-  });
-});
-
-const wiseCardUnavailable = (_req: any, res: any) => res.status(200).json({ success: true, isConnected: false, message: 'Wise card adapter active.' });
+withdrawalRouter.get('/wise/card/details', requireRouterAuth, wiseCardUnavailable);
+withdrawalRouter.get('/wise/card/transactions', requireRouterAuth, wiseCardUnavailable);
 withdrawalRouter.post('/wise/card/freeze', requireRouterAuth, wiseCardUnavailable);
 withdrawalRouter.post('/wise/card/limits', requireRouterAuth, wiseCardUnavailable);
 withdrawalRouter.post('/wise/card/pos-transaction', requireRouterAuth, wiseCardUnavailable);
@@ -1410,9 +1286,11 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireLedgerIn
  * GET /api/withdrawal/ledger/balance
  * Returns current ledger wallet balances by asset symbol
  */
-withdrawalRouter.get('/ledger/balance', (_req, res) => {
+withdrawalRouter.get('/ledger/balance', requireRouterAuth, (req: any, res: any) => {
   try {
-    const wallets = db.execute('SELECT * FROM wallets') as any[];
+    const authenticatedUserId = String(req.user?.id || '').trim();
+    const allWallets = db.execute('SELECT * FROM wallets') as any[];
+    const wallets = allWallets.filter((wallet: any) => String(wallet.userId || wallet.user_id || '') === authenticatedUserId);
     const balances = wallets.reduce((acc: Record<string, number>, wallet: any) => {
       const symbol = String(wallet.assetSymbol || 'UNKNOWN');
       const amount = Number(wallet.balance || 0);
@@ -1599,6 +1477,10 @@ withdrawalRouter.get('/ledger/transaction/:txId', requireRouterAuth, (req: any, 
         error: 'NOT_FOUND',
         message: 'Transaction not found in ledger'
       });
+    }
+
+    if (String(txRecord.userId || (txRecord as any).user_id || '') !== String(req.user?.id || '')) {
+      return res.status(403).json({ error: 'FORBIDDEN', message: 'You do not have permission to view this transaction.' });
     }
 
     return res.status(200).json({

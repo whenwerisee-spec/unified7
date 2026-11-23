@@ -97,25 +97,19 @@ export default function WiseAccountOverview({
     fetchedAt: string;
     source: string;
   }>({
-    profileName: 'Marcel laframboise',
-    businessName: 'sovereigns',
-    profileId: 101924589,
-    accountNumber: '176576596814061',
-    routingNumber: '084009519',
-    bankName: 'Wise US Inc (Wilmington, DE, USA)',
+    profileName: 'Not connected',
+    businessName: '',
+    profileId: 0,
+    accountNumber: '',
+    routingNumber: '',
+    bankName: 'Not verified',
     cadBalance: 0,
     usdBalance: 0,
     totalUSD: 0,
-    cadToUsdRate: 0.730,
-    balances: [
-      { currency: 'USD', amount: 0, name: 'Primary Wise Deposit Account (USD)', account: '176576596814061', routing: '084009519', isPrimary: true, type: 'business', profileId: 101924589 },
-      { currency: 'USD', amount: 0, name: 'Wise Sovereign Cash Hub (USD)', account: '176576596814062', routing: '084009519', type: 'business', profileId: 101924589 },
-      { currency: 'EUR', amount: 0, name: 'EUR Multi-Currency Vault', iban: 'BE89 3704 0011 2200 8C14', type: 'business', profileId: 101924589 },
-      { currency: 'GBP', amount: 0, name: 'GBP Multi-Currency Vault', sortCode: '23-14-70', type: 'business', profileId: 101924589 },
-      { currency: 'CAD', amount: 0, name: 'CAD Interac Settlement Buffer', transit: '08400', account: '09519', type: 'business', profileId: 101924589 }
-    ],
-    fetchedAt: new Date().toISOString(),
-    source: 'wise_live'
+    cadToUsdRate: 0,
+    balances: [],
+    fetchedAt: 'Not verified',
+    source: 'UNVERIFIED'
   });
 
   // Modal State for creating new currency balance node
@@ -239,44 +233,58 @@ export default function WiseAccountOverview({
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {})
         },
+        cache: 'no-store',
         signal: AbortSignal.timeout(6000)
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.success) {
-          setOverviewData(prev => ({
-            ...prev,
-            profileName: data.profileName || prev.profileName,
-            businessName: data.businessName || prev.businessName,
-            profileId: data.profileId || prev.profileId,
-            accountNumber: data.accountNumber || prev.accountNumber,
-            routingNumber: data.routingNumber || prev.routingNumber,
-            bankName: data.bankName || prev.bankName,
-            cadBalance: typeof data.cadBalance === 'number' ? data.cadBalance : prev.cadBalance,
-            usdBalance: typeof data.usdBalance === 'number' ? data.usdBalance : prev.usdBalance,
-            totalUSD: typeof data.totalUSD === 'number' ? data.totalUSD : prev.totalUSD,
-            cadToUsdRate: data.cadToUsdRate || prev.cadToUsdRate,
-            balances: Array.isArray(data.balances) && data.balances.length > 0 ? data.balances : prev.balances,
-            fetchedAt: data.fetchedAt || new Date().toISOString(),
-            source: data.source || prev.source
-          }));
-
-          if (isManual) {
-            showToast?.('Wise balances synchronized.', 'success');
-          }
-        }
+      if (!res.ok) throw new Error(`Wise provider returned HTTP ${res.status}.`);
+      const data = await res.json();
+      if (data?.success !== true || data.source !== 'wise_provider_response' || !Array.isArray(data.balances) || data.balances.length === 0) {
+        throw new Error('No authenticated Wise provider balance response was received.');
       }
+      const rows = data.balances
+        .map((balance: any) => ({ currency: String(balance.currency || '').toUpperCase(), amount: Number(balance.amount) }))
+        .filter((balance: any) => balance.currency && Number.isFinite(balance.amount) && balance.amount >= 0);
+      const cadBalance = rows.filter((row: any) => row.currency === 'CAD').reduce((sum: number, row: any) => sum + row.amount, 0);
+      const usdBalance = rows.filter((row: any) => row.currency === 'USD').reduce((sum: number, row: any) => sum + row.amount, 0);
+      setOverviewData({
+        profileName: 'Authenticated Wise provider response',
+        businessName: '',
+        profileId: 0,
+        accountNumber: '',
+        routingNumber: '',
+        bankName: 'Wise provider',
+        cadBalance,
+        usdBalance,
+        totalUSD: usdBalance,
+        cadToUsdRate: 0,
+        balances: rows.map((row: any) => ({ currency: row.currency, amount: row.amount, name: `Wise ${row.currency} balance` })),
+        fetchedAt: new Date().toISOString(),
+        source: data.source
+      });
+      if (isManual) showToast?.('Authenticated Wise balances refreshed.', 'success');
     } catch (err: any) {
-      if (isManual) {
-        showToast?.('Wise live gateway currently unavailable.', 'info');
-      }
+      setOverviewData({
+        profileName: 'Not connected',
+        businessName: '',
+        profileId: 0,
+        accountNumber: '',
+        routingNumber: '',
+        bankName: 'Not verified',
+        cadBalance: 0,
+        usdBalance: 0,
+        totalUSD: 0,
+        cadToUsdRate: 0,
+        balances: [],
+        fetchedAt: 'Not verified',
+        source: 'UNVERIFIED'
+      });
+      if (isManual) showToast?.(err?.message || 'Wise live gateway unavailable. No balance is verified.', 'info');
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
       onBalanceRefresh?.();
     }
   }, [showToast, onBalanceRefresh]);
-
   useEffect(() => {
     fetchLiveBalances(false);
   }, [fetchLiveBalances]);
@@ -296,7 +304,7 @@ export default function WiseAccountOverview({
         ws = new WebSocket(wsUrl);
 
         ws.onopen = () => {
-          setWsStatus('connected');
+          setWsStatus('connected'); // WebSocket transport connected; Wise balance remains unverified until an authenticated provider payload arrives.
           ws?.send(JSON.stringify({ type: 'REQUEST_WISE_BALANCES' }));
 
           // Latency ping test
@@ -317,7 +325,7 @@ export default function WiseAccountOverview({
               }
             } else if (parsed.type === 'INITIAL_WISE_BALANCES' || parsed.type === 'WISE_BALANCES_UPDATE') {
               const data = parsed.data;
-              if (data && data.success !== false) {
+              if (data && data.success === true && data.source === 'wise_provider_response' && data.authenticated === true && Array.isArray(data.balances) && data.balances.length > 0) {
                 setOverviewData(prev => ({
                   ...prev,
                   profileName: data.profileName || prev.profileName,
@@ -332,7 +340,7 @@ export default function WiseAccountOverview({
                   cadToUsdRate: data.cadToUsdRate || prev.cadToUsdRate,
                   balances: Array.isArray(data.balances) && data.balances.length > 0 ? data.balances : prev.balances,
                   fetchedAt: data.fetchedAt || new Date().toISOString(),
-                  source: 'wise_ws_live'
+                  source: 'wise_provider_response'
                 }));
                 setWsLastUpdate(new Date().toLocaleTimeString());
                 setEventCount(c => c + 1);

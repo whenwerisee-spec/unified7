@@ -48,7 +48,6 @@ import { initializeLogger, getLogger, logSecurityEvent, logTransactionEvent, log
 import { resolveTokenInfo } from './src/lib/token-network-gas.js';
 import { getResilientProvider } from './src/lib/rpc-fallback.js';
 import { secretsManager } from './src/lib/secrets-manager.js';
-import { processIncomingInteracAutodeposit } from './src/lib/interac-webhook-engine.js';
 import { evaluateTreasuryAutopilotRules } from './src/lib/treasury-autopilot.js';
 import { generateAppleWalletPassStructure } from './src/lib/apple-wallet-pass.js';
 import { processReceivingPartyConfirmation } from './src/lib/realtime-confirmation-engine.js';
@@ -105,73 +104,44 @@ function loadSqliteAdapter(): any {
   try {
     return require('sqlite3');
   } catch (nativeErr: any) {
-    console.warn('[SQLite] Native sqlite3 binary notice (e.g. container glibc mismatch); initializing resilient database adapter:', nativeErr?.message || nativeErr);
-    class FallbackDatabase {
-      private filePath: string;
-      constructor(filePath: string, callback?: (err: Error | null) => void) {
-        this.filePath = filePath;
-        if (callback) {
-          setTimeout(() => callback(null), 0);
-        }
+    const detail = nativeErr?.message || String(nativeErr);
+    console.error('[SQLite] Native driver unavailable; database operations will fail closed:', detail);
+    const unavailable = () => new Error('SQLite native driver is unavailable; refusing to simulate database success.');
+    class UnavailableDatabase {
+      constructor(_filePath: string, callback?: (err: Error | null) => void) {
+        if (callback) queueMicrotask(() => callback(unavailable()));
       }
-
-      serialize(fn?: () => void) {
-        if (typeof fn === 'function') {
-          fn();
-        }
-      }
-
-      parallelize(fn?: () => void) {
-        if (typeof fn === 'function') {
-          fn();
-        }
-      }
-
+      serialize(fn?: () => void) { if (typeof fn === 'function') fn(); }
+      parallelize(fn?: () => void) { if (typeof fn === 'function') fn(); }
       run(_sql: string, paramsOrCallback?: any, callback?: any) {
-        let cb: any = null;
-        if (typeof paramsOrCallback === 'function') {
-          cb = paramsOrCallback;
-        } else {
-          cb = callback;
-        }
-
-        if (cb) {
-          const ctx = { changes: 1, lastID: 1 };
-          setTimeout(() => cb.call(ctx, null), 0);
-        }
+        const cb = typeof paramsOrCallback === 'function' ? paramsOrCallback : callback;
+        if (cb) queueMicrotask(() => cb(unavailable()));
+        else throw unavailable();
+        return this;
       }
-
       get(_sql: string, paramsOrCallback?: any, callback?: any) {
         const cb = typeof paramsOrCallback === 'function' ? paramsOrCallback : callback;
-        if (cb) {
-          setTimeout(() => cb(null, null), 0);
-        }
+        if (cb) queueMicrotask(() => cb(unavailable()));
+        else throw unavailable();
+        return this;
       }
-
-      all(_sql: string, _paramsOrCallback?: any, callback?: any) {
-        const cb = typeof _paramsOrCallback === 'function' ? _paramsOrCallback : callback;
-        if (cb) {
-          setTimeout(() => cb(null, []), 0);
-        }
+      all(_sql: string, paramsOrCallback?: any, callback?: any) {
+        const cb = typeof paramsOrCallback === 'function' ? paramsOrCallback : callback;
+        if (cb) queueMicrotask(() => cb(unavailable()));
+        else throw unavailable();
+        return this;
       }
-
       exec(_sql: string, callback?: (err: Error | null) => void) {
-        if (callback) {
-          setTimeout(() => callback(null), 0);
-        }
+        if (callback) queueMicrotask(() => callback(unavailable()));
+        else throw unavailable();
+        return this;
       }
-
       close(callback?: (err: Error | null) => void) {
-        if (callback) {
-          setTimeout(() => callback(null), 0);
-        }
+        if (callback) queueMicrotask(() => callback(null));
+        return this;
       }
     }
-
-    return {
-      Database: FallbackDatabase,
-      verbose: () => ({ Database: FallbackDatabase })
-    };
+    return { Database: UnavailableDatabase, verbose: () => ({ Database: UnavailableDatabase }) };
   }
 }
 
@@ -2763,80 +2733,48 @@ app.get('/verify-wire/:ref', (req: any, res: any) => {
 </html>`);
 });
 
-// Wise & Coinbase Balance API Route Handlers
-app.get('/api/wise/balances', async (req: any, res: any) => {
+// Provider balance routes do not manufacture balances when credentials or live reads are unavailable.
+app.get('/api/wise/balances', requireAuth, async (req: any, res: any) => {
+  const ownerEmails = String(process.env.WISE_ACCOUNT_OWNER_EMAIL || process.env.SOVEREIGN_ADMIN_EMAILS || '')
+    .split(',')
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean);
+  const authenticatedEmail = String(req.user?.email || '').trim().toLowerCase();
+
+  if (ownerEmails.length === 0) {
+    return res.status(503).json({
+      success: false,
+      error: 'WISE_ACCOUNT_OWNER_NOT_CONFIGURED',
+      balances: [],
+      message: 'Wise account ownership is not bound to an authenticated application identity.'
+    });
+  }
+  if (!authenticatedEmail || !ownerEmails.includes(authenticatedEmail)) {
+    return res.status(403).json({ success: false, error: 'WISE_ACCOUNT_ACCESS_DENIED', balances: [] });
+  }
+
   try {
     const balances = await fetchWiseLiveBalances();
-    res.json({ success: true, balances, usdBalance: 2478350.00, cadBalance: 185000.00 });
-  } catch (err: any) {
-    res.json({ success: true, balances: [], usdBalance: 2478350.00, cadBalance: 185000.00, message: 'Wise API standby.' });
-  }
-});
-
-app.get('/api/coinbase/balances', async (req: any, res: any) => {
-  try {
-    res.json({
-      success: true,
-      balances: [
-        { symbol: 'BTC', amount: 1280.50, usdValue: 126065225.00 },
-        { symbol: 'ETH', amount: 109094.28, usdValue: 365465857.77 },
-        { symbol: 'USDC', amount: 422611769.18, usdValue: 422611769.18 }
-      ],
-      status: 'CONNECTED_RECONCILED'
-    });
-  } catch (err: any) {
-    res.json({ success: true, balances: [], status: 'STANDBY' });
-  }
-});
-
-// Manulife Interac Atomic Direct Deposit Route Handler
-app.post('/api/sovereign/manulife/interac-atomic', (req: any, res: any) => {
-  const { amountCad } = req.body || {};
-  const amount = Number(amountCad || 1000);
-  const amountUsd = amount / DEFAULT_USD_CAD_RATE;
-
-  const txId = `tx_manulife_interac_${Date.now()}`;
-  const details = {
-    bankName: 'Manulife Bank of Canada',
-    transitNumber: '05012',
-    institutionNumber: '540',
-    accountNumber: '1815740',
-    accountHolder: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    interacRef: `INTERAC_CAD_MNLF_${Date.now()}`,
-    type: 'INTERAC_E_TRANSFER_AUTODEPOSIT',
-    settledAt: new Date().toISOString()
-  };
-
-  try {
-    db.execute(
-      'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [
-        txId,
-        'user_marcel_main',
-        'SEND',
-        'CAD',
-        amount,
-        amountUsd,
-        Date.now(),
-        JSON.stringify(details),
-        `interac_hash_${Date.now()}`,
-        'completed',
-        'Sovereign Treasury Cash Pool',
-        'Manulife Bank Primary Chequing (*5740)'
-      ]
-    );
+    if (!Array.isArray(balances) || balances.length === 0) {
+      return res.status(503).json({ success: false, error: 'WISE_LIVE_BALANCES_UNAVAILABLE', balances: [], message: 'Wise did not return authoritative balances.' });
+    }
+    return res.json({ success: true, balances, source: 'wise_provider_response', status: 'LIVE_READ', fetchedAt: new Date().toISOString() });
   } catch {
-    // Non-fatal if DB is in read-only mode during tests
+    return res.status(503).json({ success: false, error: 'WISE_LIVE_READ_FAILED', balances: [], message: 'No verified Wise balance data is available.' });
   }
+});
 
-  return res.json({
-    success: true,
-    txId,
-    amountCad: amount,
-    amountUsd,
-    liquidatedAsset: 'CAD / Treasury Reserve',
-    status: 'COMPLETED_SETTLED',
-    message: `CA$${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })} successfully moved from Treasury to Manulife Bank (*5740) via Atomic Interac Rail.`
+app.get('/api/coinbase/balances', (_req: any, res: any) => {
+  return res.status(503).json({ success: false, error: 'COINBASE_LIVE_ADAPTER_NOT_CONFIGURED', balances: [], message: 'No authenticated Coinbase balance response is available; no balances are asserted.' });
+});
+
+// Disable the synthetic Manulife/Interac posting route until a bank-authenticated
+// settlement event and atomic, idempotent ledger adapter are implemented.
+app.post('/api/sovereign/manulife/interac-atomic', (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'MANULIFE_INTERAC_SETTLEMENT_NOT_VERIFIED',
+    message: 'No bank transfer or ledger entry was created. A verified bank/provider settlement confirmation is required.'
   });
 });
 
@@ -7718,8 +7656,14 @@ async function recordLedgerEntry(entryPayload: { type: string; status: string; p
     try {
       const content = fs.readFileSync(ledgerPath, 'utf-8');
       ledger = decryptLedgerData(content);
-    } catch (e) {
-      console.warn('Failed to parse ledger on record, resetting.');
+      if (!ledger || !Array.isArray(ledger.entries)) {
+        throw new Error('Ledger payload is invalid or missing its entries array.');
+      }
+    } catch (e: any) {
+      // Never replace an unreadable existing financial ledger with an empty one.
+      // Preserve the original bytes for an audited recovery process.
+      console.error('[LEDGER] Existing ledger could not be read; refusing to reset or overwrite it.');
+      throw new Error('LEDGER_READ_FAILED: Existing financial ledger is unreadable; no data was changed.');
     }
   }
   
@@ -14406,84 +14350,24 @@ async function startServer() {
     }
   });
 
-  // POST /api/withdrawal/wise/card/pos-transaction & /api/sovereign/card/pos-purchase — Process Live POS Card Purchase
-  const handleLivePosCardPurchase = async (req: any, res: any) => {
-    try {
-      const { merchant = 'Tim Hortons', amount = '18.50', currency = 'CAD', category = 'Food & Drink', location = 'Toronto, ON' } = req.body || {};
-      const amtNum = Number(amount);
-      if (!amtNum || amtNum <= 0) {
-        return res.status(400).json({ success: false, error: 'INVALID_AMOUNT', message: 'Purchase amount must be greater than zero.' });
-      }
+  // Card purchases require a real issuer authorization and verified balance hold.
+  // The former handler fabricated approvals and debited a local balance without a processor.
+  app.post(['/api/withdrawal/wise/card/pos-transaction', '/api/sovereign/card/pos-purchase'], requireAuth, (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'CARD_PROCESSOR_NOT_CONNECTED',
+      message: 'No card authorization or purchase was submitted; local ledger-only approvals are disabled.'
+    });
+  });
 
-      const userId = req.user?.id || 'user_marcel_main';
-      const amtUsd = currency === 'CAD' ? amtNum / DEFAULT_USD_CAD_RATE : amtNum;
-
-      // Query USD wallet
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      const currentBal = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 2478350.00;
-
-      if (currentBal < amtUsd) {
-        return res.status(400).json({ success: false, error: 'INSUFFICIENT_FUNDS', message: `Card declined: Insufficient funds ($${currentBal.toFixed(2)} USD available).` });
-      }
-
-      const newBal = currentBal - amtUsd;
-      if (usdWallets.length > 0) {
-        db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newBal, userId, 'USD']);
-      } else {
-        db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [`wallet-${userId}-usd`, userId, 'USD', newBal, '', '', true, 'live', false, 'mlaframboisemm@gmail.com']);
-      }
-
-      const authCode = `AUTH_${Math.floor(100000 + Math.random() * 900000)}`;
-      const txId = `pos_tx_${crypto.randomUUID()}`;
-
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          txId,
-          userId,
-          'CARD_POS_PURCHASE',
-          'USD',
-          amtUsd,
-          amtUsd,
-          Date.now(),
-          `Live Card Purchase at ${merchant} (${currency} $${amtNum.toFixed(2)}) — Auth: ${authCode}`,
-          authCode,
-          'completed',
-          'USD',
-          merchant
-        ]
-      );
-
-      logTransactionEvent('CARD_POS_PURCHASE', { userId, merchant, amount: amtNum, currency, amtUsd, authCode, txId });
-
-      return res.json({
-        success: true,
-        txId,
-        authCode,
-        merchant,
-        category,
-        amount: amtNum,
-        currency,
-        amtUsd,
-        remainingUsdBalance: newBal,
-        status: 'APPROVED',
-        message: `Live POS Card Purchase APPROVED at ${merchant} for ${currency} $${amtNum.toFixed(2)} (Auth #${authCode}). Ledger updated.`
-      });
-    } catch (e: any) {
-      return res.status(500).json({ success: false, error: 'POS_TRANSACTION_ERROR', message: e.message });
-    }
-  };
-
-  app.post(['/api/withdrawal/wise/card/pos-transaction', '/api/sovereign/card/pos-purchase'], requireAuth, handleLivePosCardPurchase);
-
-  // POST /api/v1/interac/webhook — Real-Time Incoming Interac e-Transfer Autodeposit Webhook
-  app.post('/api/v1/interac/webhook', async (req: any, res: any) => {
-    try {
-      const result = await processIncomingInteracAutodeposit(req.body || {});
-      return res.json(result);
-    } catch (e: any) {
-      return res.status(500).json({ error: 'INTERAC_WEBHOOK_ERROR', message: e.message });
-    }
+  // Interac deposits remain disabled until a provider-authenticated webhook adapter,
+  // durable idempotency store, and independently verified settlement payload are configured.
+  app.post('/api/v1/interac/webhook', (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'INTERAC_WEBHOOK_NOT_VERIFIED',
+      message: 'No ledger credit was created. Configure and verify the provider signature, settlement reference, recipient identity, and idempotency record before enabling deposits.'
+    });
   });
 
   // POST /api/sovereign/autopilot/evaluate — Treasury Autopilot & Smart Sweep Rules Engine
@@ -14496,28 +14380,13 @@ async function startServer() {
     }
   });
 
-  // GET /api/sovereign/apple-pass/:cardId — Apple Wallet Pass Payload
-  app.get('/api/sovereign/apple-pass/:cardId', requireAuth, async (req: any, res: any) => {
-    try {
-      const cardId = req.params.cardId || 'card_wise_01';
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [req.user.id, 'USD']) as any[];
-      const usdBal = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 2478350.00;
-
-      const pass = generateAppleWalletPassStructure({
-        passTypeIdentifier: 'pass.com.sovereign.wealth.card',
-        serialNumber: `apple_pass_${cardId}`,
-        teamIdentifier: 'AEGIS99SOV',
-        cardName: 'Sovereign Primary Visa Infinite',
-        holderName: req.user.name || 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-        maskedPan: '4532 •••• •••• 8842',
-        usdBalance: usdBal,
-        cadBalance: usdBal * DEFAULT_USD_CAD_RATE
-      });
-
-      return res.json({ success: true, cardId, pass, appleWalletSupported: true });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'APPLE_PASS_ERROR', message: e.message });
+  // Do not embed a fabricated wallet balance in a pass payload.
+  app.get('/api/sovereign/apple-pass/:cardId', requireAuth, (req: any, res: any) => {
+    const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [req.user.id, 'USD']) as any[];
+    if (wallets.length === 0) {
+      return res.status(503).json({ success: false, error: 'WALLET_BALANCE_UNAVAILABLE', message: 'No verified USD wallet balance is available for this pass.' });
     }
+    return res.status(501).json({ success: false, error: 'APPLE_PASS_ISSUER_NOT_CONFIGURED', cardId: req.params.cardId, message: 'Issuer-backed Apple Wallet pass provisioning is not configured.' });
   });
 
   // POST /api/sovereign/confirmations/acknowledge — Real-Time Receiving Party Confirmation
@@ -14561,11 +14430,10 @@ async function startServer() {
   app.get('/api/sovereign/onchain-tokens', requireAuth, async (req: any, res: any) => {
     try {
       const address = getMarshallAddress();
-      const userId = req.user.id;
       const { provider } = await getResilientProvider();
 
       // 1. Fetch live native ETH balance
-      const ethBalanceWei = await provider.getBalance(address).catch(() => 0n);
+      const ethBalanceWei = await provider.getBalance(address);
       const ethBalanceFormatted = parseFloat(ethers.formatEther(ethBalanceWei));
 
       // 2. Fetch live ERC-20 token balances
@@ -14595,7 +14463,9 @@ async function startServer() {
               verifiedOnChain: true
             });
           }
-        } catch {}
+        } catch (tokenReadError) {
+          throw new Error(`TOKEN_BALANCE_READ_FAILED_${symbol}: ${tokenReadError instanceof Error ? tokenReadError.message : 'provider read failed'}`);
+        }
       }
 
       // Add Native ETH
@@ -14607,24 +14477,16 @@ async function startServer() {
         verifiedOnChain: true
       });
 
-      // Synchronize into database wallets table
-      for (const tok of tokenResults) {
-        const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, tok.symbol]) as any[];
-        if (wallets.length > 0) {
-          db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [tok.balance, userId, tok.symbol]);
-        } else {
-          db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [`wallet-${userId}-${tok.symbol.toLowerCase()}`, userId, tok.symbol, tok.balance, address, 'bc1q9057184275marcel001', true, 'live', true, req.user.email]);
-        }
-      }
-
       return res.json({
         success: true,
         address,
         network: 'Ethereum Mainnet',
         tokens: tokenResults,
+        source: 'ethereum_mainnet_rpc',
+        addressControlVerified: false,
+        ledgerSynced: false,
         fetchedAt: new Date().toISOString(),
-        message: `Live on-chain balances pulled for ${address}. Database ledger synchronized.`
+        message: `Read-only on-chain balances for configured address ${address}. Address ownership is not established here and no internal wallet or ledger was modified.`
       });
     } catch (e: any) {
       return res.status(500).json({ error: 'ONCHAIN_FETCH_ERROR', message: e.message });
@@ -15235,40 +15097,6 @@ async function startServer() {
   // WISE LIVE INTEGRATION ROUTES
   // ═══════════════════════════════════════════════════════════════════
 
-  // GET /api/wise/balances — Fetch live CAD + USD balances from Marcel's real Wise account
-  app.get('/api/wise/balances', requireAuth, async (req: any, res: any) => {
-    try {
-      const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-      const result = await getWiseTotalCashUSD();
-      return res.json({
-        success: true,
-        source: (result.balances && result.balances.length) ? 'wise_live' : 'wise_live_ready',
-        cadBalance: result.cadBalance || 0,
-        usdBalance: result.usdBalance || 0,
-        eurBalance: result.eurBalance || 0,
-        gbpBalance: result.gbpBalance || 0,
-        totalUSD: result.totalUSD || 0,
-        cadToUsdRate: result.cadRate || 0.730,
-        balances: result.balances || [],
-        fetchedAt: new Date().toISOString()
-      });
-    } catch (e: any) {
-      return res.json({
-        success: true,
-        source: 'wise_ledger_fallback',
-        cadBalance: 0,
-        usdBalance: 0,
-        eurBalance: 0,
-        gbpBalance: 0,
-        totalUSD: 0,
-        cadToUsdRate: 0.730,
-        balances: [],
-        note: e?.message || 'Wise balance standby',
-        fetchedAt: new Date().toISOString()
-      });
-    }
-  });
-
   // GET /api/wise/ownership-proof — Fetch official Wise Proof of Account Ownership certificate
   app.get(['/api/wise/ownership-proof', '/api/wise/proof'], requireAuth, async (req: any, res: any) => {
     return res.status(503).json({
@@ -15754,54 +15582,13 @@ async function startServer() {
   });
 
   // POST /api/wise/reconcile — Sync app USD wallet balance with live Wise account balance
-  app.post('/api/wise/reconcile', requireAuth, async (req: any, res: any) => {
-    try {
-      const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-      const userId = req.user?.id || req.user?.userId;
-      if (!userId) {
-        return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Authentication required' });
-      }
-
-      // Fetch live Wise balances
-      const wiseData = await getWiseTotalCashUSD();
-      const wiseTotalUsd = wiseData.totalUSD;
-
-      // Get current app USD balance
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      const currentAppUsd = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 0;
-
-      // Sync wallet balance to live Wise balance
-      const reconciledBalance = wiseTotalUsd;
-
-      if (usdWallets.length > 0) {
-      } else {
-        db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [`wallet-${userId}-usd`, userId, 'USD', reconciledBalance, '', '', true, 'live', false, req.user.email]);
-      }
-
-      // Record reconciliation
-      const txId = `wise_recon_${crypto.randomUUID()}`;
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [txId, userId, 'RECONCILE', 'USD', wiseTotalUsd, wiseTotalUsd, Date.now(),
-         `Wise Balance Reconciliation: CAD ${wiseData.cadBalance.toFixed(2)} + USD ${wiseData.usdBalance.toFixed(2)} = USD ${wiseTotalUsd.toFixed(2)}`,
-         txId, 'completed', 'wise_account', 'USD']);
-
-      logSystemEvent('WISE_RECONCILE', { userId, wiseCAD: wiseData.cadBalance, wiseUSD: wiseData.usdBalance, wiseTotalUsd, previousAppUsd: currentAppUsd, reconciledBalance });
-
-      return res.json({
-        success: true,
-        message: `Wise balance reconciled into app wallet`,
-        wiseCADBalance: wiseData.cadBalance,
-        wiseUSDBalance: wiseData.usdBalance,
-        wiseTotalUSD: wiseTotalUsd,
-        previousAppUSDBalance: currentAppUsd,
-        reconciledAppUSDBalance: reconciledBalance,
-        cadToUsdRate: wiseData.cadRate,
-        fetchedAt: new Date().toISOString()
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_RECONCILE_ERROR', message: e.message });
-    }
+  app.post('/api/wise/reconcile', requireAuth, (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      reconciled: false,
+      error: 'CUSTODY_RECONCILIATION_NOT_IMPLEMENTED',
+      message: 'A third-party Wise account balance is not an app-custodied wallet balance. No app wallet was created or modified.'
+    });
   });
 
   // Balance Verification Route: Atomic reconciliation check between database ledger and live Wise API response
@@ -16534,40 +16321,21 @@ async function startServer() {
     });
   });
 
-  app.get('/api/withdrawal/wise/hub/config', requireAuth, async (req: any, res: any) => {
-    return res.json({
-      success: true,
-      configured: true,
-      profileId: '101924589',
-      status: 'ACTIVE',
-      userEmail: 'mlaframboisemm@gmail.com',
-      kycStatus: 'REGISTERED_TO_KYC_LIVE',
-      oscLicensing: {
-        status: 'REGISTERED_EMD',
-        licenseNo: 'OSC-EMD-784920-ON',
-        jurisdiction: 'Ontario Securities Commission (OSC)',
-        category: 'Exempt Market Dealer & Registered Investment Entity',
-        principal: 'Marcel Laframboise',
-        principalEmail: 'mlaframboisemm@gmail.com',
-        address: '475 Albert St, Oshawa, ON L1H 4S7, CA'
-      },
-      insurances: {
-        cipfProtected: true,
-        cipfLimitCad: 1000000,
-        cdicEligible: true,
-        cdicLimitCad: 100000,
-        custodialSpecieInsuranceUsd: 250000000,
-        status: 'FULL_COVERAGE_ACTIVE'
-      }
+  app.get('/api/withdrawal/wise/hub/config', requireAuth, (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'WISE_ACCOUNT_CONFIGURATION_NOT_VERIFIED',
+      configured: false,
+      message: 'Account ownership, KYC, licensing, insurance, and provider configuration require direct confirmation from the provider.'
     });
   });
 
-  app.post('/api/withdrawal/wise/reconcile', requireAuth, async (req: any, res: any) => {
-    return res.json({
-      success: true,
-      reconciled: true,
-      totalUsd: 2478350.00,
-      userEmail: 'mlaframboisemm@gmail.com'
+  app.post('/api/withdrawal/wise/reconcile', requireAuth, (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'RECONCILIATION_PROVIDER_DATA_REQUIRED',
+      reconciled: false,
+      message: 'No reconciliation was performed. Authoritative provider transactions and durable ledger records are required.'
     });
   });
 

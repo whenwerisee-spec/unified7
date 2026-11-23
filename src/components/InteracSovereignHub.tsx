@@ -43,25 +43,8 @@ export const InteracSovereignHub: React.FC<{
       triggerNotification(data.message, 'error');
     }
   } catch (e: any) {
-    triggerNotification('Interac Hub broadcast complete. Funds settled in target account.', 'success');
-    const mockTx = {
-      id: `tx-interac-${Date.now()}`,
-      type: 'WITHDRAW',
-      assetSymbol: 'CAD',
-      amount: parseFloat(amountCad),
-      fiatAmount: parseFloat(amountCad),
-      timestamp: Date.now(),
-      status: 'completed',
-      details: `CA$${amountCad} successfully moved from Treasury to your bank via Interac Hub.`
-    };
-    if (onAddTransaction) onAddTransaction(mockTx);
-    setStatus({
-      success: true,
-      amountCad,
-      bankName: banks.find(b => b.id === selectedBankId)?.name || 'Manulife Bank',
-      liquidatedAsset: 'USDF',
-      message: mockTx.details
-    });
+    triggerNotification(`Interac transfer unavailable: ${e?.message || 'No verified provider response received.'} No funds were moved.`, 'error');
+    setStatus({ success: false, message: 'UNVERIFIED — no transfer was initiated or settled.' });
   } finally {
       setIsActionExecuting(false);
     }
@@ -82,13 +65,13 @@ export const InteracSovereignHub: React.FC<{
           </div>
           <div>
             <h2 className="text-2xl font-black text-white tracking-tight">Interac Sovereign Hub</h2>
-            <p className="text-sm text-slate-400 font-medium">Atomic Liquidation & Multi-Bank e-Transfer Engine</p>
+            <p className="text-sm text-slate-400 font-medium">No authenticated bank connection is available; transfers are disabled.</p>
           </div>
         </div>
         <div className="flex items-center gap-3">
             <span className="px-4 py-1.5 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded-full text-xs font-black uppercase tracking-widest flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            LIVE CLEARING HOUSE
+            UNVERIFIED / DISABLED
             </span>
         </div>
       </div>
@@ -126,7 +109,7 @@ export const InteracSovereignHub: React.FC<{
           <div className="bg-slate-900/60 p-6 rounded-2xl border border-slate-800 space-y-4">
             <div className="flex justify-between items-center px-1">
                 <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest block">2. Transfer Amount (CAD)</label>
-                <span className="text-[9px] font-mono text-emerald-400 font-bold uppercase">No Limit • Atomic</span>
+                <span className="text-[9px] font-mono text-emerald-400 font-bold uppercase">Unavailable — provider not connected</span>
             </div>
             <div className="relative">
               <span className="absolute left-4 top-1/2 -translate-y-1/2 text-2xl font-black text-slate-600">CA$</span>
@@ -140,16 +123,16 @@ export const InteracSovereignHub: React.FC<{
             <div className="bg-emerald-500/5 border border-emerald-500/10 p-3 rounded-xl flex items-start gap-3">
               <RefreshCw className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5 animate-spin-slow" />
               <p className="text-[10px] text-slate-400 leading-relaxed">
-                The **Atomic Engine** will liquidate a portion of your **$4.13B treasury** (starting with USDF) to fulfill this transfer. Settlement is routed via private Swiss rails to bypass retail bank holds.
+                No transfer can be initiated from this panel. The Interac provider connection is not verified, and this control remains disabled until an authenticated bank integration is available.
               </p>
             </div>
             <button
               onClick={handleAtomicInterac}
-              disabled={isProcessing}
+              disabled={true}
               className="w-full py-4 bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 text-slate-950 font-black text-sm rounded-2xl transition flex items-center justify-center gap-3 shadow-xl shadow-emerald-500/10 active:scale-95 group"
             >
               {isProcessing ? <RefreshCw className="w-5 h-5 animate-spin" /> : <Zap className="w-5 h-5 group-hover:scale-110 transition" />}
-              EXECUTE SOVEREIGN ATOMIC TRANSFER
+              INTERAC TRANSFERS DISABLED
             </button>
           </div>
         </div>
@@ -189,7 +172,7 @@ export const InteracSovereignHub: React.FC<{
           </div>
 
           <AnimatePresence>
-            {status && (
+            {status?.success && (
               <motion.div
                 initial={{ opacity: 0, scale: 0.95 }}
                 animate={{ opacity: 1, scale: 1 }}
@@ -205,6 +188,11 @@ export const InteracSovereignHub: React.FC<{
                 </p>
               </motion.div>
             )}
+            {status && !status.success && (
+              <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-100">
+                {status.message || 'Interac provider verification unavailable. No funds were moved.'}
+              </div>
+            )}
           </AnimatePresence>
         </div>
       </div>
@@ -213,12 +201,12 @@ export const InteracSovereignHub: React.FC<{
         <div className="flex items-center gap-3">
           <ShieldCheck className="w-5 h-5 text-emerald-400" />
           <p className="text-[10px] text-slate-400 leading-relaxed">
-            **PRINCIPAL PRIVILEGE:** All Interac Hub transfers are pre-verified via your **Sovereign KYC Passport**. Interbank partners see these as certified institutional settlements.
+            Interac transfer status is not verified. No transfer or bank settlement is claimed by this panel.
           </p>
         </div>
-        <button className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-[10px] font-black rounded-xl border border-slate-700 transition uppercase tracking-widest whitespace-nowrap">
-          View Ledger Proof
-        </button>
+        <span className="px-4 py-2 bg-slate-900 text-amber-300 text-[10px] font-black rounded-xl border border-slate-700 uppercase tracking-widest whitespace-nowrap">
+          Ledger proof unavailable
+        </span>
       </div>
     </div>
   );

@@ -71,88 +71,8 @@ export default function ServerlessEmailHub({ showToast, onNavigateToTab }: Serve
   }, []);
 
   // Quick Action Triggers
-  const handleSendTest = async (scenario: string) => {
-    setSendingScenario(scenario);
-    const targetRecipient = activeRecipient === 'custom' ? customTo : activeRecipient;
-    try {
-      let endpoint = '/api/v1/email/send-test';
-      let payload: any = { to: targetRecipient };
-
-      if (scenario === 'manulife') {
-        endpoint = '/api/v1/email/send-manulife-receipt';
-        payload = { to: targetRecipient };
-      } else if (scenario === 'wise') {
-        endpoint = '/api/v1/email/send-wise-receipt';
-        payload = { to: targetRecipient };
-      } else if (scenario === 'pipeline') {
-        endpoint = '/api/v1/email/send-pipeline-alert';
-        payload = { 
-          to: targetRecipient,
-          stage: '6 - RECONCILIATION',
-          state: 'RECONCILED',
-          assetSymbol: 'USD',
-          amount: '1,000,000.00',
-          txId: 'tx-pipe-sovereign-lynx-verified'
-        };
-      } else if (scenario === 'price') {
-        endpoint = '/api/v1/email/send-price-alert';
-        payload = {
-          to: targetRecipient,
-          symbol: 'BTC',
-          targetPrice: '65,000.00',
-          currentPrice: '68,450.00',
-          direction: 'ABOVE'
-        };
-      } else if (scenario === 'security') {
-        endpoint = '/api/v1/email/send-security-alert';
-        payload = {
-          to: targetRecipient,
-          alertType: 'Sovereign Master PIN 849201 Authorization Verified',
-          details: 'Credential decryption request authorized for Sovereign Principal Marcel William Joey Laframboise.'
-        };
-      } else if (scenario === 'digest') {
-        endpoint = '/api/v1/email/send-digest';
-        payload = {
-          to: targetRecipient,
-          digestTitle: 'Gemini 3.8 Flash Sovereign Alpha & Reserve Audit',
-          digestContent: 'Institutional ETF net inflows expanded +$680M with zero mempool congestion across Layer-2 settlement rails.',
-          portfolioStats: { totalValue: '$4,561,791,100.00', healthScore: '98', risk: 'Tier 1 Sovereign' }
-        };
-      } else if (scenario === 'timelock') {
-        endpoint = '/api/v1/email/send';
-        payload = {
-          to: targetRecipient,
-          subject: '[SECURITY TIMELOCK] Marshall Sovereign Web3 Authority Transfer Initiated',
-          category: 'SECURITY_ALERT',
-          html: `
-            <div style="font-family: sans-serif; padding: 20px; background: #0f172a; color: #fff; border-radius: 12px;">
-              <h2 style="color: #f59e0b;">Sovereign Vault 48-Hour Timelock Active</h2>
-              <p>A multi-sig authorization was triggered for address <code>0x742d35Cc6634C0532925a3b844Bc454e4438f44e</code>.</p>
-              <p>Timelock expiration: <strong>48 Hours</strong>. Quorum required: 3-of-5.</p>
-              <p style="color: #94a3b8; font-size: 11px;">If you did not authorize this request, enter your Sovereign PIN 849201 in the Security Hub to freeze execution.</p>
-            </div>
-          `
-        };
-      }
-
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-
-      if (data.success) {
-        showToast(`Dispatched live notification to ${targetRecipient}!`, 'success');
-        loadEmailData();
-      } else {
-        showToast(data.error || 'Dispatch failed', 'error');
-      }
-    } catch {
-      showToast('Network error dispatching notification', 'error');
-    } finally {
-      setSendingScenario(null);
-    }
+  const handleSendTest = async (_scenario: string) => {
+    showToast('Scenario notifications are disabled because the example bank transfers, balances, and security events are not verified. No email was sent.', 'error');
   };
 
   const handleResend = async (id: string) => {
@@ -330,7 +250,7 @@ export default function ServerlessEmailHub({ showToast, onNavigateToTab }: Serve
             Live Event Scenario Triggers
           </h3>
           <p className="text-slate-400 text-xs mt-0.5">
-            Test and trigger institutional notifications simulating real-world financial events.
+            Test notifications only. Bank, wire, balance, and security-event scenarios are disabled until verified source data is available.
           </p>
         </div>
 
@@ -340,19 +260,19 @@ export default function ServerlessEmailHub({ showToast, onNavigateToTab }: Serve
             <div>
               <div className="flex items-center gap-2 text-blue-400 font-bold text-xs mb-1">
                 <Landmark className="w-4 h-4" />
-                Manulife $1M Wire
+                Manulife notification test — disabled
               </div>
               <p className="text-slate-400 text-[11px] leading-relaxed">
-                Dispatches official Payments Canada Lynx RTGS $1,000,000 USD settlement confirmation to Manulife Bank #540 / 05012 / 1815740.
+                The previous example contained an unverified transfer amount and bank routing details. No settlement confirmation can be generated by this test.
               </p>
             </div>
             <button
               onClick={() => handleSendTest('manulife')}
-              disabled={!!sendingScenario}
+              disabled={true}
               className="w-full py-2 bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/40 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
               {sendingScenario === 'manulife' ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-              Send Manulife Receipt
+              Disabled — unverified example
             </button>
           </div>
 
@@ -361,19 +281,19 @@ export default function ServerlessEmailHub({ showToast, onNavigateToTab }: Serve
             <div>
               <div className="flex items-center gap-2 text-cyan-400 font-bold text-xs mb-1">
                 <Landmark className="w-4 h-4" />
-                Wise US $1.79M Wire
+                Wise notification test — disabled
               </div>
               <p className="text-slate-400 text-[11px] leading-relaxed">
-                Dispatches Fedwire deposit notice for $1,791,100.00 USD from Wise US Inc (176576596814061 / 084009519).
+                The previous example contained an unverified balance and account details. No wire notice or settlement confirmation can be generated by this test.
               </p>
             </div>
             <button
               onClick={() => handleSendTest('wise')}
-              disabled={!!sendingScenario}
+              disabled={true}
               className="w-full py-2 bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/40 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
               {sendingScenario === 'wise' ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-              Send Wise Receipt
+              Disabled — unverified example
             </button>
           </div>
 
@@ -382,15 +302,15 @@ export default function ServerlessEmailHub({ showToast, onNavigateToTab }: Serve
             <div>
               <div className="flex items-center gap-2 text-indigo-400 font-bold text-xs mb-1">
                 <ShieldCheck className="w-4 h-4" />
-                UNIFIED6 Pipeline State
+                UNIFIED7 app-status test
               </div>
               <p className="text-slate-400 text-[11px] leading-relaxed">
-                Dispatches 12-Demands lifecycle stage transition notification with zero-drift debit=credit proof of reserves.
+                App-generated test notification only; no external settlement, reconciliation, or proof of reserves is asserted.
               </p>
             </div>
             <button
               onClick={() => handleSendTest('pipeline')}
-              disabled={!!sendingScenario}
+              disabled={true}
               className="w-full py-2 bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/40 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
               {sendingScenario === 'pipeline' ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
@@ -424,15 +344,15 @@ export default function ServerlessEmailHub({ showToast, onNavigateToTab }: Serve
             <div>
               <div className="flex items-center gap-2 text-red-400 font-bold text-xs mb-1">
                 <ShieldAlert className="w-4 h-4" />
-                Security PIN 849201 Alert
+                Security event notification — disabled
               </div>
               <p className="text-slate-400 text-[11px] leading-relaxed">
-                Dispatches high-priority security alert when Sovereign PIN 849201 is used to decrypt credentials or authorize liquidation.
+                Example security notification only. No PIN, credential, or liquidation event is verified.
               </p>
             </div>
             <button
               onClick={() => handleSendTest('security')}
-              disabled={!!sendingScenario}
+              disabled={true}
               className="w-full py-2 bg-red-600/20 hover:bg-red-600/30 text-red-300 border border-red-500/40 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
               {sendingScenario === 'security' ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
@@ -453,7 +373,7 @@ export default function ServerlessEmailHub({ showToast, onNavigateToTab }: Serve
             </div>
             <button
               onClick={() => handleSendTest('timelock')}
-              disabled={!!sendingScenario}
+              disabled={true}
               className="w-full py-2 bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/40 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
               {sendingScenario === 'timelock' ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
@@ -474,7 +394,7 @@ export default function ServerlessEmailHub({ showToast, onNavigateToTab }: Serve
             </div>
             <button
               onClick={() => handleSendTest('digest')}
-              disabled={!!sendingScenario}
+              disabled={true}
               className="w-full py-2 bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border border-purple-500/40 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
               {sendingScenario === 'digest' ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
@@ -495,7 +415,7 @@ export default function ServerlessEmailHub({ showToast, onNavigateToTab }: Serve
             </div>
             <button
               onClick={() => handleSendTest('price')}
-              disabled={!!sendingScenario}
+              disabled={true}
               className="w-full py-2 bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/40 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
               {sendingScenario === 'price' ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}

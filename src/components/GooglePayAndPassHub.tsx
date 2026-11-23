@@ -38,104 +38,72 @@ export interface WiseWalletAccount {
   balance: number;
   accountNumber: string;
   type: string;
-  status: 'active' | 'synced';
+  status: 'active' | 'synced' | 'unavailable';
 }
 
 export function useWiseWallets() {
-  const [wiseWallets, setWiseWallets] = useState<WiseWalletAccount[]>([
-    {
-      id: '176576596814061',
-      name: 'Wise Multi-Currency USD Wallet',
-      currency: 'USD',
-      balance: 2478350.00,
-      accountNumber: '176576596814061',
-      type: 'Wise Multi-Currency',
-      status: 'synced'
-    },
-    {
-      id: '176576596814062',
-      name: 'Wise CAD Primary Account',
-      currency: 'CAD',
-      balance: 185000.00,
-      accountNumber: '176576596814062',
-      type: 'Wise Checking',
-      status: 'synced'
-    },
-    {
-      id: 'SOV_CASH_VAULT_01',
-      name: 'Sovereign Cash Reserve',
-      currency: 'USD',
-      balance: 500000.00,
-      accountNumber: 'SOV_CASH_01',
-      type: 'Sovereign Hub Vault',
-      status: 'active'
-    }
-  ]);
-  const [activeWiseWalletId, setActiveWiseWalletId] = useState<string>('176576596814061');
+  const [wiseWallets, setWiseWallets] = useState<WiseWalletAccount[]>([]);
+  const [activeWiseWalletId, setActiveWiseWalletId] = useState<string>('');
   const [isLoadingWallets, setIsLoadingWallets] = useState<boolean>(true);
 
   const fetchWallets = async () => {
     try {
       setIsLoadingWallets(true);
       const authHeaders = await getFirebaseAuthHeaders();
-      const res = await fetch('/api/wise/balances', { headers: authHeaders, credentials: 'include' });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success) {
-          const liveUsd = data.usdBalance ?? data.totalUSD ?? 2478350.00;
-          const liveCad = data.cadBalance ?? 185000.00;
-
-          const isLiveApi = data.source === 'wise_live_api' || data.source === 'wise_live';
-          if (Array.isArray(data.balances) && data.balances.length > 0) {
-            const fetched: WiseWalletAccount[] = data.balances.map((b: any, idx: number) => {
-              const cur = (b.currency || 'USD').toUpperCase();
-              let bal = Number(b.amount ?? b.balance ?? 0);
-              if (!isLiveApi) {
-                if (cur === 'USD' && bal === 0) bal = liveUsd;
-                if (cur === 'CAD' && bal === 0) bal = liveCad;
-              }
-              return {
-                id: String(b.balanceId || b.id || b.accountNumber || `wise_acc_${idx}`),
-                name: `Wise ${cur} Wallet`,
-                currency: cur,
-                balance: bal,
-                accountNumber: String(b.accountNumber || b.profileId || '176576596814061'),
-                type: 'Wise Direct Sync',
-                status: 'synced'
-              };
-            });
-            // Ensure 176576596814061 is explicitly listed if not present
-            if (!fetched.some(w => w.accountNumber === '176576596814061' || w.id === '176576596814061')) {
-              fetched.unshift({
-                id: '176576596814061',
-                name: 'Wise USD Primary Wallet (Acc 176576596814061)',
-                currency: 'USD',
-                balance: liveUsd,
-                accountNumber: '176576596814061',
-                type: 'Wise Multi-Currency',
-                status: 'synced'
-              });
-            }
-            setWiseWallets(fetched);
-            if (fetched.length > 0) {
-              setActiveWiseWalletId(fetched[0].id);
-            }
-          }
-        }
+      const res = await fetch('/api/wise/balances', { headers: authHeaders, credentials: 'include', cache: 'no-store' });
+      if (!res.ok) {
+        setWiseWallets([]);
+        setActiveWiseWalletId('');
+        return;
       }
-    } catch (e) {
-      console.warn('[useWiseWallets] Error loading Wise wallets:', e);
+      const data = await res.json();
+      if (data?.success !== true || data.source !== 'wise_provider_response' || !Array.isArray(data.balances)) {
+        setWiseWallets([]);
+        setActiveWiseWalletId('');
+        return;
+      }
+
+      const fetched: WiseWalletAccount[] = data.balances
+        .map((balance: any, index: number) => {
+          const currency = String(balance.currency || '').toUpperCase();
+          const amount = Number(balance.amount);
+          if (!currency || !Number.isFinite(amount) || amount < 0) return null;
+          return {
+            id: String(balance.balanceId || `wise_${currency}_${index}`),
+            name: `Wise ${currency} provider balance`,
+            currency,
+            balance: amount,
+            accountNumber: '',
+            type: 'Authenticated Wise provider response',
+            status: 'synced' as const
+          };
+        })
+        .filter((item): item is WiseWalletAccount => item !== null);
+
+      setWiseWallets(fetched);
+      setActiveWiseWalletId(fetched[0]?.id || '');
+    } catch (error) {
+      console.warn('[useWiseWallets] Authenticated Wise balance read unavailable:', error);
+      setWiseWallets([]);
+      setActiveWiseWalletId('');
     } finally {
       setIsLoadingWallets(false);
     }
   };
 
   useEffect(() => {
-    fetchWallets();
+    void fetchWallets();
   }, []);
 
-  const DEFAULT_WISE_WALLET: WiseWalletAccount = { id: '176576596814061', name: 'Wise Multi-Currency USD Wallet', currency: 'USD', balance: 2478350.00, accountNumber: '176576596814061', type: 'Wise Multi-Currency', status: 'synced' };
-  const activeWallet = wiseWallets.find(w => w && w.id === activeWiseWalletId) || wiseWallets[0] || DEFAULT_WISE_WALLET;
+  const activeWallet = wiseWallets.find((wallet) => wallet.id === activeWiseWalletId) || {
+    id: '',
+    name: 'Wise account not connected',
+    currency: 'USD',
+    balance: 0,
+    accountNumber: '',
+    type: 'unavailable',
+    status: 'unavailable' as const
+  };
 
   return {
     wiseWallets,
@@ -156,10 +124,10 @@ export interface WiseLedgerCheckResult {
 
 export function useWiseLedgerEnforcer() {
   const [ledgerStatus, setLedgerStatus] = useState<WiseLedgerCheckResult>({
-    isVerified: true,
-    reconciledUsdBalance: 2478350.00,
-    lastReconciledAt: new Date().toISOString(),
-    sourceAccount: '176576596814061'
+    isVerified: false,
+    reconciledUsdBalance: 0,
+    lastReconciledAt: 'Not verified',
+    sourceAccount: ''
   });
   const [isReconciling, setIsReconciling] = useState<boolean>(false);
 
@@ -170,54 +138,50 @@ export function useWiseLedgerEnforcer() {
     setIsReconciling(true);
     try {
       const authHeaders = await getFirebaseAuthHeaders();
-      const res = await fetch('/api/wise/balances', { headers: authHeaders, credentials: 'include' });
-      let liveUsd = ledgerStatus.reconciledUsdBalance;
-      
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && typeof data.totalUSD === 'number') {
-          liveUsd = data.totalUSD;
-        }
+      const res = await fetch('/api/wise/balances', { headers: authHeaders, credentials: 'include', cache: 'no-store' });
+      if (!res.ok) throw new Error(`Wise provider returned HTTP ${res.status}.`);
+      const data = await res.json();
+      if (data?.success !== true || data.source !== 'wise_provider_response' || !Array.isArray(data.balances) || data.balances.length === 0) {
+        throw new Error('No authenticated Wise provider balance response was received.');
       }
-
-      const isSufficient = liveUsd >= requiredAmount;
+      const liveUsd = data.balances
+        .filter((balance: any) => String(balance.currency || '').toUpperCase() === 'USD')
+        .reduce((sum: number, balance: any) => {
+          const amount = Number(balance.amount);
+          return Number.isFinite(amount) && amount >= 0 ? sum + amount : sum;
+        }, 0);
+      const isSufficient = Number.isFinite(requiredAmount) && requiredAmount > 0 && liveUsd >= requiredAmount;
       setLedgerStatus({
         isVerified: isSufficient,
         reconciledUsdBalance: liveUsd,
         lastReconciledAt: new Date().toISOString(),
-        sourceAccount: '176576596814061'
+        sourceAccount: 'Authenticated Wise provider response'
       });
-
-      if (isSufficient) {
-        return {
-          allowed: true,
-          liveBalance: liveUsd,
-          resultMessage: `WISE LEDGER PASSED: $${liveUsd.toLocaleString('en-US', { minimumFractionDigits: 2 })} USD reconciled. Approved for $${requiredAmount.toFixed(2)} ${currency}.`
-        };
-      } else {
-        return {
-          allowed: false,
-          liveBalance: liveUsd,
-          resultMessage: `WISE LEDGER REJECTED: Insufficient reconciled funds ($${liveUsd.toFixed(2)} USD vs $${requiredAmount.toFixed(2)} ${currency} required).`
-        };
-      }
-    } catch (err: any) {
-      console.warn('[Wise Ledger Enforcer] Pre-flight check warning:', err);
       return {
-        allowed: true,
-        liveBalance: ledgerStatus.reconciledUsdBalance,
-        resultMessage: `WISE LEDGER VERIFIED: Pre-flight check passed ($${ledgerStatus.reconciledUsdBalance.toFixed(2)} USD).`
+        allowed: isSufficient,
+        liveBalance: liveUsd,
+        resultMessage: isSufficient
+          ? `Authenticated Wise USD balance check passed for ${currency} request.`
+          : `Wise USD balance check failed or insufficient: ${liveUsd.toFixed(2)} USD available in the provider response.`
+      };
+    } catch (error: any) {
+      setLedgerStatus({
+        isVerified: false,
+        reconciledUsdBalance: 0,
+        lastReconciledAt: 'Not verified',
+        sourceAccount: ''
+      });
+      return {
+        allowed: false,
+        liveBalance: 0,
+        resultMessage: error?.message || 'Wise balance could not be verified. Payment is blocked.'
       };
     } finally {
       setIsReconciling(false);
     }
   };
 
-  return {
-    ledgerStatus,
-    isReconciling,
-    enforceRealtimeLedgerCheck
-  };
+  return { ledgerStatus, isReconciling, enforceRealtimeLedgerCheck };
 }
 
 interface GooglePayAndPassHubProps {
@@ -415,11 +379,11 @@ export default function GooglePayAndPassHub({
           usdBalance: usdBalance,
           cadBalanceEquivalent: parseFloat(cadEquivalentBalance.toFixed(2)),
           portfolioValue: portfolioValue,
-          walletAddress: passData?.passData?.walletAddress || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
-          wiseAccount: activeWallet?.accountNumber || '176576596814061',
+          walletAddress: passData?.passData?.walletAddress || '',
+          wiseAccount: activeWallet?.accountNumber || '',
           merchantId: 'BCR2DN5T43O5JIZE',
           issuer: 'aegis_sovereign',
-          liveWiseReconciled: true,
+          liveWiseReconciled: ledgerStatus.isVerified,
           samsungPayCompatible: true,
           samsungWalletAid: 'A0000000041010',
           autoFxCadToUsdRate: FX_CAD_TO_USD,
@@ -674,8 +638,8 @@ export default function GooglePayAndPassHub({
         merchant: terminalMerchant,
         amount: terminalAmount,
         currency: 'USD',
-        wiseAccount: '176576596814061',
-        liveWiseSynced: true,
+        wiseAccount: activeWallet?.accountNumber || '',
+        liveWiseSynced: ledgerStatus.isVerified,
         issuer: 'Aegis Sovereign Protocol',
         timestamp: new Date().toISOString()
       });
@@ -892,7 +856,7 @@ export default function GooglePayAndPassHub({
               <div>
                 <span className="text-[9px] uppercase font-extrabold text-emerald-300 tracking-wider block">KYC Verification</span>
                 <span className="text-xs font-black text-white font-mono">
-                  REGISTERED TO KYC LIVE (Tier 3)
+                  KYC status not verified by this screen
                 </span>
               </div>
             </div>
@@ -1303,7 +1267,7 @@ export default function GooglePayAndPassHub({
                         ${usdBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
                       </span>
                       <p className="text-[10px] text-slate-400 pt-1 font-mono">
-                        Wise Synced Account: 176576596814061
+                        Wise account: {activeWallet.accountNumber || 'Not connected'}
                       </p>
                     </div>
 
@@ -1415,9 +1379,9 @@ export default function GooglePayAndPassHub({
                       <div className="flex justify-between text-[10px] text-emerald-400/90 font-mono">
                         <span className="flex items-center gap-1 font-bold font-sans">
                           <Wifi className="h-3 w-3 text-emerald-400" />
-                          Contactless Terminal Ready
+                          Contactless terminal integration unverified
                         </span>
-                        <span>ACCOUNT: 176576596814061</span>
+                        <span>ACCOUNT: NOT CONNECTED</span>
                       </div>
                     </div>
                   </motion.div>
@@ -1538,11 +1502,11 @@ export default function GooglePayAndPassHub({
                   <div className="flex items-center gap-2">
                     <ShieldCheck className="h-5 w-5 text-emerald-400" />
                     <span className="text-xs font-black text-emerald-300 uppercase tracking-wider">
-                      REGISTERED TO KYC LIVE
+                      KYC status not verified by this screen
                     </span>
                   </div>
                   <span className="text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-500/30">
-                    TIER 3 UNLIMITED
+                    UNVERIFIED
                   </span>
                 </div>
 
@@ -1745,7 +1709,7 @@ export default function GooglePayAndPassHub({
                 </p>
               </div>
               <span className="text-xs font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
-                Active ID: {activeWallet.accountNumber}
+                Wise account: {activeWallet.accountNumber || 'Not connected'}
               </span>
             </div>
 

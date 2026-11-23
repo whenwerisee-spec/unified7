@@ -10,7 +10,8 @@ self.onmessage = async (event: MessageEvent) => {
   if (type === 'COMPUTE_HMAC_SEAL') {
     try {
       const { txId, clearingReference, lynxPcrn, swiftUetr, amountCad, timestamp } = payload;
-      const hmacSecret = masterKey || 'sov_db_enc_key_998822110099887766554433221100';
+      const hmacSecret = String(masterKey || '').trim();
+      if (!hmacSecret) throw new Error('No configured audit HMAC secret was supplied; no seal was generated.');
 
       const signaturePayload = [
         String(txId || ''),

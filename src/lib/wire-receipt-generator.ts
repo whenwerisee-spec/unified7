@@ -49,12 +49,12 @@ export function generateWireTransferReceiptPdf(details: WireReceiptDetails): str
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
   doc.setTextColor(245, 158, 11); // amber-500
-  doc.text('OFFICIAL WIRE TRANSFER RECEIPT & TRACKING PROOF', margin, 14);
+  doc.text('WIRE TRANSFER REFERENCE SUMMARY — NOT A SETTLEMENT CONFIRMATION', margin, 14);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
   doc.setTextColor(148, 163, 184);
-  doc.text('PAYMENTS CANADA LYNX RTGS / INTERBANK WIRE SETTLEMENT RECEIPT', margin, 22);
+  doc.text('APP-GENERATED SUMMARY — EXTERNAL SETTLEMENT NOT VERIFIED', margin, 22);
 
   doc.setFont('helvetica', 'italic');
   doc.setFontSize(8);
@@ -100,15 +100,15 @@ export function generateWireTransferReceiptPdf(details: WireReceiptDetails): str
   addRow('USD Equivalent Debited', `$${details.amountUsd.toLocaleString('en-US', { minimumFractionDigits: 2 })} USD`);
   addRow('Exchange Rate Applied', `1 USD = ${details.exchangeRate.toFixed(4)} CAD`);
   addRow('Date & Timestamp of Wire', details.timestamp);
-  addRow('Source of Funds', details.sourceOfFunds || 'Sovereign Treasury Reserve & Liquid Cash Pool');
+  addRow('Source of Funds', details.sourceOfFunds || 'Not provided');
   addRow('Reason for Payment / Transfer', details.reasonForTransfer || 'Personal Interbank Settlement & Treasury Cashout');
   addRow('Settlement Status', 'NOT INDEPENDENTLY VERIFIED — EXTERNAL EVIDENCE REQUIRED');
   y += 2.5;
 
   // Section 2: Originating & Beneficiary Institution Coordinates
-  addHeader('2. ORIGINATING & BENEFICIARY INSTITUTION COORDINATES');
-  addRow('Originating Clearing Bank', 'Sovereign Interbank Treasury / Bank of Canada Direct Rail');
-  addRow('Originating Routing', 'Transit 09982 | Institution 004');
+  addHeader('2. REPORTED ORIGINATING & BENEFICIARY DETAILS — VERIFY WITH YOUR BANK');
+  addRow('Originating Clearing Bank', 'Not independently verified — see originating bank records');
+  addRow('Originating Routing', 'Not provided');
   addRow('Originating Account Holder', details.accountHolder);
   addRow('Client Name / Beneficiary', details.accountHolder);
   addRow('Registered Owner Email', details.recipientEmail);
@@ -135,17 +135,13 @@ export function generateWireTransferReceiptPdf(details: WireReceiptDetails): str
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(51, 65, 85);
-  const instructions = `If Manulife Bank requests transfer confirmation, source of funds, or date of wire for high-value clearance, you can submit this official receipt directly to Manulife Bank:
-• Option A: Upload this PDF using "Upload Documents" from your account on Manulife Bank Online (https://www.manulifebank.ca).
-• Option B: Call Manulife Bank Customer Service directly at 1-877-765-2265 and provide Lynx Reference Code: ${details.clearingReference} or Lynx PCRN: ${pcrnCode}.
-• Option C: Online Verification URL: https://unified7-wszf.onrender.com/verify-wire/${details.clearingReference}`;
+  const instructions = `This app-generated summary is not proof that a wire was submitted, cleared, or credited. If you need settlement confirmation, contact your bank using the phone number on your official bank statement or use the bank's authenticated online banking channel. Provide the reference values shown here only if your bank confirms they match its records. No online verification portal is currently available.`;
   const splitInst = doc.splitTextToSize(instructions, 180);
   doc.text(splitInst, margin, y);
   y += (splitInst.length * 3.8) + 6;
 
   // Cryptographic HMAC Seal
-  const hmacSecret = process.env.WIRE_RECEIPT_HMAC_SECRET || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
-
+  const hmacSecret = String(process.env.WIRE_RECEIPT_HMAC_SECRET || '').trim();
   const signaturePayload = [
     details.txId,
     details.clearingReference,
@@ -155,15 +151,14 @@ export function generateWireTransferReceiptPdf(details: WireReceiptDetails): str
     details.timestamp
   ].join(':');
 
-  const hmacSeal = crypto
-    .createHmac('sha256', hmacSecret)
-    .update(signaturePayload, 'utf8')
-    .digest('hex');
+  const hmacSeal = hmacSecret
+    ? crypto.createHmac('sha256', hmacSecret).update(signaturePayload, 'utf8').digest('hex')
+    : 'NOT GENERATED — WIRE_RECEIPT_HMAC_SECRET is not configured';
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(100, 116, 139);
-  doc.text(`HMAC-SHA256 Integrity Seal: ${hmacSeal}`, margin, y);
+  doc.text(`Reported HMAC-SHA256 Seal (not provider settlement proof): ${hmacSeal}`, margin, y);
 
   const pdfOutputDir = path.join(process.cwd(), 'backups', 'receipts');
   if (!fs.existsSync(pdfOutputDir)) {

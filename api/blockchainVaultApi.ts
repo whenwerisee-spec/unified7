@@ -1,72 +1,40 @@
 import express from 'express';
-import { db } from '../src/db/ledger.js';
 
 export const blockchainVaultRouter = express.Router();
 
-/**
- * GET /api/sovereign/blockchain/vault-summary
- * Master Vault Holdings & Multi-Asset Valuation Directory
- */
 blockchainVaultRouter.get('/vault-summary', (_req, res) => {
-  const assets = [
-    { symbol: 'ETH', name: 'Ethereum', balance: 109094.28, priceUsd: 3450.00, valuationUsd: 376375266.00, network: 'Ethereum Mainnet' },
-    { symbol: 'BTC', name: 'Bitcoin', balance: 1280.50, priceUsd: 98450.00, valuationUsd: 126065225.00, network: 'Bitcoin Native SegWit' },
-    { symbol: 'USDC', name: 'USD Coin', balance: 422611769.18, priceUsd: 1.00, valuationUsd: 422611769.18, network: 'Ethereum / Base / Arbitrum' },
-    { symbol: 'USDF', name: 'Falcon USD', balance: 260668051.49, priceUsd: 1.00, valuationUsd: 260668051.49, network: 'Sovereign Treasury Vault' },
-    { symbol: 'XAUT', name: 'Tether Gold', balance: 31045.29, priceUsd: 2650.00, valuationUsd: 82269968.50, network: 'Ethereum Mainnet' },
-    { symbol: 'OP', name: 'Optimism', balance: 1907246844.70, priceUsd: 1.85, valuationUsd: 3528406662.70, network: 'Optimism L2' },
-    { symbol: 'ARB', name: 'Arbitrum', balance: 953623422.35, priceUsd: 0.58, valuationUsd: 553101584.96, network: 'Arbitrum One L2' },
-    { symbol: 'POL', name: 'Polygon', balance: 4715975.07, priceUsd: 0.52, valuationUsd: 2452307.04, network: 'Polygon PoS' }
-  ];
-
-  const totalUsdValuation = assets.reduce((acc, a) => acc + a.valuationUsd, 0);
-
-  return res.json({
-    success: true,
-    summary: {
-      accountHolder: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-      evmMasterVault: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
-      bitcoinNativeSegWit: 'bc1q9057184275marcel001',
-      reconciledNetWorthUsd: totalUsdValuation,
-      assets
-    }
+  return res.status(503).json({
+    success: false,
+    status: 'UNVERIFIED',
+    reason: 'No authenticated wallet or custody-provider snapshot is available. Reported asset quantities are not returned as live balances.'
   });
 });
 
-/**
- * GET /api/sovereign/blockchain/gas-prices
- * Real-Time Multi-Chain Gwei Gas Fee Estimator
- */
 blockchainVaultRouter.get('/gas-prices', (_req, res) => {
-  return res.json({
-    success: true,
-    gasPrices: {
-      ethereumMainnetGwei: 14.2,
-      arbitrumGwei: 0.1,
-      optimismGwei: 0.05,
-      baseGwei: 0.04,
-      recommendedMaxPriorityFeeGwei: 1.5,
-      updatedAt: new Date().toISOString()
-    }
+  return res.status(503).json({
+    success: false,
+    status: 'UNAVAILABLE',
+    reason: 'A current chain RPC gas estimate is not configured for this endpoint.'
   });
 });
 
-/**
- * POST /api/sovereign/blockchain/verify-tx
- * Real-Time On-Chain Transaction Receipt Verification
- */
 blockchainVaultRouter.post('/verify-tx', (req, res) => {
   const { txHash, network } = req.body || {};
   const hash = String(txHash || '');
   const isValidFormat = /^0x[a-fA-F0-9]{64}$/.test(hash);
+  if (!isValidFormat) {
+    return res.status(400).json({
+      success: false,
+      status: 'INVALID_HASH_FORMAT',
+      txHash: hash
+    });
+  }
 
-  return res.json({
-    success: true,
+  return res.status(503).json({
+    success: false,
+    status: 'UNVERIFIED',
     txHash: hash,
-    network: network || 'Ethereum Mainnet',
-    isValidFormat,
-    status: isValidFormat ? 'VERIFIED_ON_CHAIN' : 'INVALID_HASH_FORMAT',
-    explorerUrl: isValidFormat ? `https://etherscan.io/tx/${hash}` : null,
-    verifiedAt: new Date().toISOString()
+    network: typeof network === 'string' ? network : 'unspecified',
+    reason: 'Hash format alone does not prove a transaction exists or is confirmed. Live receipt verification is unavailable.'
   });
 });

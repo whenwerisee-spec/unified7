@@ -34,106 +34,7 @@ export interface SettlementTransaction {
   accountHolder: string;
 }
 
-const INITIAL_SETTLEMENT_TRANSACTIONS: SettlementTransaction[] = [
-  {
-    id: 'settle-tx-001',
-    timestamp: '2026-07-27T02:45:12Z',
-    bankNode: 'RBC Royal Bank (Interac Gateway Node #01)',
-    bankCode: 'RBC-CA-001',
-    settlementHash: '0x8f1920a4b12c8234e56f7a8b9c0d1e2f3a4b5c6d7e8f90123456789abcdef012',
-    interacRef: 'CA-INT-89201841',
-    type: 'INTERAC_DEPOSIT',
-    amount: 2500.00,
-    currency: 'CAD',
-    status: 'FINALIZED',
-    protocol: 'Interac e-Transfer Rail v4',
-    accountHolder: 'Marcel laframboise'
-  },
-  {
-    id: 'settle-tx-002',
-    timestamp: '2026-07-27T01:12:00Z',
-    bankNode: 'TD Canada Trust (Interac Clearing Hub #02)',
-    bankCode: 'TD-CA-002',
-    settlementHash: '0x3a9f0e1d2c3b4a5e6f7a8b9c0d1e2f3a4b5c6d7e8f90123456789abcdef034',
-    interacRef: 'CA-INT-77291048',
-    type: 'INTERAC_WITHDRAWAL',
-    amount: 1250.50,
-    currency: 'CAD',
-    status: 'FINALIZED',
-    protocol: 'Interac Instant Settlement',
-    accountHolder: 'Sovereign Treasury Vault'
-  },
-  {
-    id: 'settle-tx-003',
-    timestamp: '2026-07-26T22:30:15Z',
-    bankNode: 'Wise Sovereign Accounts Hub (Sovereigns 101924589)',
-    bankCode: 'WISE-SOV-101924589',
-    settlementHash: '0xb2f419d8e7a6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a1f0987654321fedcba098',
-    interacRef: 'WISE-HUB-101924589',
-    type: 'WISE_BRIDGE',
-    amount: 10000.00,
-    currency: 'USD',
-    status: 'SETTLED_ON_CHAIN',
-    protocol: 'Wise Platform Partner OAuth2 API',
-    accountHolder: 'Marcel laframboise'
-  },
-  {
-    id: 'settle-tx-004',
-    timestamp: '2026-07-26T18:15:40Z',
-    bankNode: 'Bank of Montreal (BMO Settlement Gateway)',
-    bankCode: 'BMO-CA-004',
-    settlementHash: '0xc5d4e3f2a1b0987654321fedcba09876543210fe2109876543210fedcba876',
-    interacRef: 'CA-INT-66102938',
-    type: 'INTERAC_DEPOSIT',
-    amount: 5000.00,
-    currency: 'CAD',
-    status: 'FINALIZED',
-    protocol: 'Interac e-Transfer Rail v4',
-    accountHolder: 'Sovereign Treasury Vault'
-  },
-  {
-    id: 'settle-tx-005',
-    timestamp: '2026-07-26T14:02:11Z',
-    bankNode: 'JPMorgan Chase (ACH USD FedNow Node #09)',
-    bankCode: 'JPM-US-009',
-    settlementHash: '0x1029384756afbe210987654321fedcba09876543210fe2109876543210fedc',
-    interacRef: 'ACH-FED-9901824',
-    type: 'ACH_SETTLEMENT',
-    amount: 15000.00,
-    currency: 'USD',
-    status: 'CLEARED',
-    protocol: 'ACH Direct Clearing / ISO20022',
-    accountHolder: 'Marcel laframboise'
-  },
-  {
-    id: 'settle-tx-006',
-    timestamp: '2026-07-25T20:40:00Z',
-    bankNode: 'Scotiabank (Interac Settlement Node #03)',
-    bankCode: 'BNS-CA-003',
-    settlementHash: '0xe8f7e6d5c4b3a2f10987654321fedcba09876543210fe2109876543210fedc',
-    interacRef: 'CA-INT-55401928',
-    type: 'INTERAC_WITHDRAWAL',
-    amount: 800.00,
-    currency: 'CAD',
-    status: 'FINALIZED',
-    protocol: 'Interac Instant Settlement',
-    accountHolder: 'Sovereign Member Account'
-  },
-  {
-    id: 'settle-tx-007',
-    timestamp: '2026-07-25T11:10:05Z',
-    bankNode: 'CIBC Bank (Commercial Settlement Node #05)',
-    bankCode: 'CIBC-CA-005',
-    settlementHash: '0xf1e2d3c4b5a60987654321fedcba09876543210fe2109876543210fedcba543',
-    interacRef: 'CA-INT-44309182',
-    type: 'INTERAC_DEPOSIT',
-    amount: 3200.00,
-    currency: 'CAD',
-    status: 'FINALIZED',
-    protocol: 'Interac e-Transfer Rail v4',
-    accountHolder: 'Marcel laframboise'
-  }
-];
+const INITIAL_SETTLEMENT_TRANSACTIONS: SettlementTransaction[] = [];
 
 export const SettlementRegistryTable: React.FC = () => {
   const [transactions, setTransactions] = useState<SettlementTransaction[]>(INITIAL_SETTLEMENT_TRANSACTIONS);
@@ -271,11 +172,11 @@ export const SettlementRegistryTable: React.FC = () => {
       doc.setFontSize(9);
       doc.setFont('Helvetica', 'normal');
       doc.setTextColor(203, 213, 225);
-      doc.text('OFFICIAL SETTLEMENT TRANSACTION PROOF AUDIT', 14, 22);
+      doc.text('APP-RECORDED TRANSACTION ENTRIES — NOT SETTLEMENT PROOF', 14, 22);
 
       doc.setFont('Helvetica', 'bold');
       doc.setTextColor(245, 158, 11);
-      doc.text('LIVE VERIFIED', 165, 14);
+      doc.text('UNVERIFIED APP RECORDS', 165, 14);
       doc.setFontSize(8);
       doc.setTextColor(255, 255, 255);
       doc.text(`Date: ${new Date().toISOString().slice(0, 10)}`, 165, 21);
@@ -285,8 +186,8 @@ export const SettlementRegistryTable: React.FC = () => {
       doc.setFontSize(10);
       doc.setFont('Helvetica', 'bold');
       doc.setTextColor(15, 23, 42);
-      doc.text('Account Principal: Marcel laframboise', 14, y);
-      doc.text('Wise Account #: 176576596814061', 120, y);
+      doc.text('Account principal: not independently verified', 14, y);
+      doc.text('Provider account: not independently verified', 120, y);
       y += 8;
 
       doc.setDrawColor(226, 232, 240);
@@ -349,14 +250,14 @@ export const SettlementRegistryTable: React.FC = () => {
       doc.setFontSize(8);
       doc.setFont('Helvetica', 'bold');
       doc.setTextColor(15, 23, 42);
-      doc.text('Cryptographic Verification Seal:', 14, y);
+      doc.text('External bank/provider verification: NOT ATTACHED', 14, y);
       doc.setFont('Courier', 'normal');
       doc.setFontSize(7.5);
       doc.setTextColor(100, 116, 139);
-      doc.text('0xa3f2c5d1b7e901a8::0x8f1920a4b12c8234e56f7a8b9c0d1e2f3a4b5c6d', 14, y + 4.5);
+      doc.text('No external settlement receipt or confirmation supplied.', 14, y + 4.5);
 
       const timestamp = new Date().toISOString().split('T')[0];
-      doc.save(`SETTLEMENT_PROOFS_MARCEL_LAFRAMBOISE_${timestamp}.pdf`);
+      doc.save(`APP_SETTLEMENT_RECORDS_${timestamp}.pdf`);
     } catch (err) {
       console.error('Failed to export PDF:', err);
       alert('Failed to generate PDF proof document.');
@@ -389,11 +290,11 @@ export const SettlementRegistryTable: React.FC = () => {
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-5 h-5 text-amber-500" />
             <h3 className="text-lg font-display font-bold text-white uppercase tracking-tight">
-              Finalized Settlement Registry
+              App-Recorded Settlement Entries
             </h3>
           </div>
           <p className="text-xs text-slate-400 font-mono mt-0.5">
-            Cryptographically audited Interac e-Transfer and bank settlement transactions
+            App ledger entries only; bank and provider confirmation is not attached.
           </p>
         </div>
 

@@ -1,5 +1,5 @@
 /**
- * Official Monthly Bank Statement PDF Generator
+ * App-Generated Monthly Account Activity Summary — Not Bank-Issued
  * Renders an official 2-page cryptographically signed PDF Bank Statement for Manulife Bank (*5740).
  */
 import { jsPDF } from 'jspdf';
@@ -43,12 +43,12 @@ export function generateMonthlyBankStatementPdf(data: MonthlyStatementData): str
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(16);
   doc.setTextColor(245, 158, 11); // amber-500
-  doc.text('OFFICIAL MONTHLY BANK ACCOUNT STATEMENT', margin, 14);
+  doc.text('APP-GENERATED ACCOUNT ACTIVITY SUMMARY — NOT BANK-ISSUED', margin, 14);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
   doc.setTextColor(148, 163, 184);
-  doc.text(`MANULIFE BANK OF CANADA DIRECT CLEARING RAIL (*5740) &bull; ${data.periodStart} to ${data.periodEnd}`, margin, 22);
+  doc.text(`User-provided bank metadata (not independently verified) • ${data.periodStart} to ${data.periodEnd}`, margin, 22);
 
   doc.setFont('helvetica', 'italic');
   doc.setFontSize(8);
@@ -81,7 +81,7 @@ export function generateMonthlyBankStatementPdf(data: MonthlyStatementData): str
   };
 
   // Section 1: Account Summary
-  addHeader('1. ACCOUNT SUMMARY & LIQUIDITY SNAPSHOT');
+  addHeader('1. APP-RECORDED ACCOUNT SUMMARY — NOT A BANK STATEMENT');
   addRow('Account Owner', data.accountHolder);
   addRow('Primary Bank', 'Manulife Bank of Canada (500 King St N, Waterloo, ON N2J 4C6)');
   addRow('Branch Transit / Institution', `Transit ${data.transitNumber} | Institution #${data.institutionNumber}`);
@@ -94,7 +94,7 @@ export function generateMonthlyBankStatementPdf(data: MonthlyStatementData): str
   y += 3;
 
   // Section 2: Itemized Transaction History Table
-  addHeader('2. ITEMIZED TRANSACTION HISTORY & CLEARING RECORDS');
+  addHeader('2. APP-RECORDED TRANSACTION ENTRIES — NOT BANK CONFIRMATIONS');
 
   // Table Headers
   doc.setFillColor(241, 245, 249); // slate-100
@@ -134,13 +134,13 @@ export function generateMonthlyBankStatementPdf(data: MonthlyStatementData): str
 
   // Section 3: HMAC Integrity Seal
   const signaturePayload = `${data.accountNumber}:${data.periodEnd}:${data.closingBalanceCad}:${data.transactions.length}`;
-  const hmacSecret = process.env.WIRE_RECEIPT_HMAC_SECRET || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
-  const hmacSeal = crypto.createHmac('sha256', hmacSecret).update(signaturePayload).digest('hex');
+  const hmacSecret = String(process.env.WIRE_RECEIPT_HMAC_SECRET || '').trim();
+  const hmacSeal = hmacSecret ? crypto.createHmac('sha256', hmacSecret).update(signaturePayload).digest('hex') : 'NOT GENERATED — WIRE_RECEIPT_HMAC_SECRET is not configured';
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(100, 116, 139);
-  doc.text(`HMAC-SHA256 Digital Statement Integrity Seal: ${hmacSeal}`, margin, y);
+  doc.text(`App-document HMAC integrity (not bank-issued proof): ${hmacSeal}`, margin, y);
 
   return doc.output('datauristring');
 }

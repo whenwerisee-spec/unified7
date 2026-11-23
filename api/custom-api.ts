@@ -12,7 +12,7 @@ import InputValidator from '../src/lib/input-validator.js';
 import { AuthRegisterSchema, AuthLoginSchema } from '../src/lib/validation-schemas.js';
 
 const customRouter = express.Router();
-const JWT_SECRET = process.env.JWT_SECRET || '12345678901234567890123456789012';
+const JWT_SECRET = String(process.env.JWT_SECRET || '').trim();
 
 // In-memory active session ID registry for revocation/logout
 export const activeSessions = new Set<string>();
@@ -134,33 +134,19 @@ customRouter.post('/api/auth/register', (req, res) => {
   }
 });
 
-// POST /api/auth/reset-password
-customRouter.post('/api/auth/reset-password', (req, res) => {
-  const { email, password } = req.body;
-  if (!email || !password) {
-    return res.status(400).json({ error: 'INVALID_INPUT', message: 'Email and password are required' });
-  }
-
-  try {
-    const users = db.execute('SELECT * FROM users WHERE email = ?', [email]);
-    if (!users || users.length === 0) {
-      return res.status(404).json({ error: 'USER_NOT_FOUND', message: 'User not found' });
-    }
-
-    const user = users[0];
-    const salt = crypto.randomBytes(16).toString('hex');
-    const passwordHash = crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512').toString('hex');
-
-    db.execute('UPDATE users SET passwordHash = ?, salt = ? WHERE id = ?', [passwordHash, salt, user.id]);
-
-    return res.status(200).json({ success: true, message: 'Password successfully reset' });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'INTERNAL_ERROR', message: err.message });
-  }
+// Password reset is disabled until a verified single-use email recovery token flow is implemented.
+customRouter.post('/api/auth/reset-password', (_req, res) => {
+  return res.status(503).json({
+    error: 'PASSWORD_RECOVERY_NOT_CONFIGURED',
+    message: 'Password reset is unavailable until a verified, single-use account recovery flow is configured.'
+  });
 });
 
 // POST /api/auth/login
 customRouter.post('/api/auth/login', (req, res) => {
+  if (!JWT_SECRET) {
+    return res.status(503).json({ error: 'AUTH_NOT_CONFIGURED', message: 'Login is unavailable because JWT_SECRET is not configured.' });
+  }
   const validation = InputValidator.validate(req.body, AuthLoginSchema);
   if (!validation.valid) {
     return res.status(400).json({ error: 'VALIDATION_FAILED', message: 'Validation failed', errors: validation.errors });
@@ -196,9 +182,8 @@ customRouter.post('/api/auth/login', (req, res) => {
     const sid = generateSessionId();
     activeSessions.add(sid);
 
-    // If 2FA is NOT enabled on user, we set mfa: true by default so they can move funds.
-    // If 2FA IS enabled on user, they must provide a valid mfaCode to get mfa: true.
-    const hasPassedMfa = user.twoFactorEnabled ? Boolean(mfaCode) : true;
+    // A password-only session is never treated as MFA-approved for money movement.
+    const hasPassedMfa = user.twoFactorEnabled === true;
 
     const token = signSessionToken(
       { sub: user.id, email: user.email, sid, mfa: hasPassedMfa, name: user.name },

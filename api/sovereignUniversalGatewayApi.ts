@@ -4,9 +4,7 @@
  * into a single unified telemetry endpoint.
  */
 import express from 'express';
-import crypto from 'crypto';
-import { db } from '../src/db/ledger.js';
-import { sendServerlessEmail } from '../src/lib/serverless-email.js';
+import Stripe from 'stripe';
 
 export const universalGatewayRouter = express.Router();
 
@@ -53,49 +51,11 @@ universalGatewayRouter.get('/gateway-status', (_req, res) => {
  * POST /api/sovereign/universal/stripe-payout-webhook
  * Universal Payout Webhook Handler for Stripe Treasury & Crypto Payouts
  */
-universalGatewayRouter.post('/stripe-payout-webhook', async (req, res) => {
-  const { payoutId, amountUsd, recipientEmail, status } = req.body || {};
-  const amount = Number(amountUsd || 0);
-
-  if (!payoutId) {
-    return res.status(400).json({ error: 'MISSING_PAYOUT_ID', message: 'payoutId is required' });
-  }
-
-  const timestamp = new Date().toISOString();
-
-  try {
-    db.execute(
-      'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [
-        `webhook_payout_${Date.now()}`,
-        'user_marcel_main',
-        'STRIPE_CRYPTO_PAYOUT_WEBHOOK_PROCESSED',
-        Date.now(),
-        '127.0.0.1',
-        status || 'PAID_SETTLED',
-        `Processed universal payout webhook ${payoutId} for USD $${amount.toFixed(2)}. Status: ${status || 'PAID_SETTLED'}.`
-      ]
-    );
-
-    await sendServerlessEmail({
-      category: 'TRANSACTION_RECEIPT',
-      recipientEmail: recipientEmail || 'mlaframboisemm@gmail.com',
-      recipientName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-      subject: `[PAYOUT SETTLED] Universal Payout ${payoutId} — USD $${amount.toLocaleString()}`,
-      title: 'Universal Payout Webhook Confirmation',
-      bodyText: `Dear MARCEL WILLIAM JOEY LAFRAMBOISE,\n\nUniversal payout webhook ${payoutId} has been successfully processed and settled.\n\nAmount: USD $${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}\nStatus: ${status || 'PAID_SETTLED'}\nTimestamp: ${timestamp}`,
-      metadata: { payoutId, amountUsd: amount, timestamp }
-    });
-  } catch {
-    // Non-fatal if email/db is locked
-  }
-
-  return res.json({
-    success: true,
-    payoutId,
-    status: status || 'PAID_SETTLED',
-    amountUsd: amount,
-    message: `Universal payout webhook ${payoutId} processed successfully.`
+universalGatewayRouter.post('/stripe-payout-webhook', (_req, res) => {
+  return res.status(410).json({
+    success: false,
+    error: 'UNVERIFIED_LEGACY_WEBHOOK_DISABLED',
+    message: 'This legacy endpoint accepted caller-supplied payout statuses without provider signature verification. No payout, balance, email, or ledger state was changed. Use a provider-native signed webhook and verified settlement handler.'
   });
 });
 
@@ -121,20 +81,28 @@ universalGatewayRouter.get('/audit-report-stream', (_req, res) => {
  * Cryptographically Verified Stripe Webhook Endpoint (SEC-10 Recommendation)
  */
 universalGatewayRouter.post('/stripe-webhook-verify', express.raw({ type: 'application/json' }), (req, res) => {
-  const sig = req.headers['stripe-signature'] as string;
-  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET || 'whsec_sovereign_test_secret';
+  const signature = String(req.headers['stripe-signature'] || '');
+  const webhookSecret = String(process.env.STRIPE_WEBHOOK_SECRET || '').trim();
+  const rawBody = Buffer.isBuffer((req as any).rawBody)
+    ? (req as any).rawBody as Buffer
+    : Buffer.isBuffer(req.body) ? req.body as Buffer : null;
+
+  if (!webhookSecret) return res.status(503).json({ error: 'STRIPE_WEBHOOK_SECRET_NOT_CONFIGURED' });
+  if (!signature || !rawBody) return res.status(400).json({ error: 'STRIPE_SIGNATURE_OR_RAW_BODY_MISSING' });
 
   try {
-    const bodyString = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : JSON.stringify(req.body);
-    const computedHmac = crypto.createHmac('sha256', webhookSecret).update(bodyString).digest('hex');
-
-    return res.json({
+    // The API key is not used for network calls here; Stripe's SDK verifies the signed raw payload.
+    const verifier = new Stripe('sk_test_webhook_signature_verification_only');
+    const event = verifier.webhooks.constructEvent(rawBody, signature, webhookSecret);
+    return res.status(202).json({
       success: true,
       signatureVerified: true,
-      computedHmacSignature: computedHmac,
-      status: 'WEBHOOK_SIGNATURE_VALIDATED'
+      eventId: event.id,
+      eventType: event.type,
+      state: 'SIGNATURE_VERIFIED_ONLY',
+      message: 'Stripe signature verified. No balance, payout, or ledger state was changed by this endpoint.'
     });
-  } catch (err: any) {
-    return res.status(400).json({ error: 'SIGNATURE_VERIFICATION_FAILED', message: err?.message || 'Invalid Stripe signature' });
+  } catch {
+    return res.status(400).json({ error: 'STRIPE_SIGNATURE_VERIFICATION_FAILED' });
   }
 });

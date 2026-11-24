@@ -83,6 +83,7 @@ import { fetchShakepayStatus, verifyShakepayIntegrationReady } from './server/sh
 import { deriveMarshallAddress, getMarshallConfigSnapshot } from './src/lib/marshall-config.js';
 import { sendSmsOtp, generateOtpCode, isValidPhoneNumber } from './src/lib/sms-service.js';
 import { mapTransakEventToInternal } from './src/lib/transak-service.js';
+import { integrationsApiRouter, integrationsWebhookRouter, integrationsWorkerRouter } from './src/lib/integration-adapters.js';
 
 dotenv.config();
 
@@ -1825,6 +1826,9 @@ app.use('/api/sovereign/analytics', treasuryAnalyticsRouter);
 app.use('/api/sovereign/universal', universalGatewayRouter);
 app.use('/api/sovereign/rebalancer', rebalancerRouter);
 app.use('/api/settlement', settlementCallbackRouter);
+app.use('/api/integrations/webhooks', integrationsWebhookRouter);
+app.use('/api/integrations/worker', integrationsWorkerRouter);
+app.use('/api/integrations', requireAuth, requireMfa, integrationsApiRouter);
 
 // Require authenticated, MFA-verified sessions for all transaction surfaces.
 app.use('/api/wallet/send', enforceTransactionAuth, enforceTransactionMfa);
@@ -13569,14 +13573,14 @@ async function startServer() {
     }
   });
 
-  // POST /api/sovereign/autopilot/evaluate — Treasury Autopilot & Smart Sweep Rules Engine
-  app.post('/api/sovereign/autopilot/evaluate', requireAuth, async (req: any, res: any) => {
-    try {
-      const result = await evaluateTreasuryAutopilotRules(req.user.id);
-      return res.json(result);
-    } catch (e: any) {
-      return res.status(500).json({ error: 'AUTOPILOT_EVALUATION_ERROR', message: e.message });
-    }
+  // Financial autopilot remains fail-closed until provider execution and
+  // independent settlement reconciliation are implemented and verified.
+  app.post('/api/sovereign/autopilot/evaluate', requireAuth, requireMfa, (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'AUTOPILOT_PROVIDER_EXECUTION_UNAVAILABLE',
+      message: 'No wallet debit, transfer, or staking action was performed. Provider-backed execution and independent confirmation are required.'
+    });
   });
 
   // Apple Wallet provisioning is unavailable until a verified Wise card

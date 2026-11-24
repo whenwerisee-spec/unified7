@@ -16,6 +16,7 @@
     "test:verify": "tsx scripts/test-verification-system.ts",
     "ledger:backup": "tsx scripts/backup-ledger.ts",
     "cert:pdf": "tsx scripts/generate-pdf.ts",
+    "test:integrations": "vitest run src/lib/integration-adapters.test.ts",
     "test:verification": "tsx scripts/test-verification-system.ts",
     "test:financial-hardening": "tsx scripts/test-financial-hardening.ts",
     "bridge:check": "tsx scripts/bridge-check.ts",

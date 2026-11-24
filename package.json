@@ -46,7 +46,8 @@
     "test:withdrawal:tangerine-fallback-finalize": "tsx scripts/test-tangerine-fallback-finalize-e2e.ts",
     "test:wise-e2e-local": "tsx scripts/test-wise-e2e-local.ts",
     "verify:prod-env": "node scripts/verify-production-env.mjs",
-    "test": "npm run test:verification && npm run test:auth-security && npm run test:bootstrap-security && npm run test:auth-api-security && npm run test:transaction-security"
+    "test": "npm run test:verification && npm run test:auth-security && npm run test:bootstrap-security && npm run test:auth-api-security && npm run test:transaction-security",
+    "test:integrations": "vitest run src/lib/integration-adapters.test.ts"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.0",

@@ -5,9 +5,17 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
+concurrency:
+  group: unified7-production-deploy
+  cancel-in-progress: false
+
 jobs:
   test-and-deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
 
     steps:
       - name: Checkout Source Code
@@ -16,23 +24,36 @@ jobs:
       - name: Setup Node.js Environment
         uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: 'npm'
+          node-version: '22'
+          cache: npm
 
       - name: Install Project Dependencies
         run: npm ci
 
-      - name: Run Code Linter & Integrity Checks
+      - name: Run TypeScript Typecheck
         run: npm run lint
 
-      - name: Compile Wise Dashboard Applet
-        run: npm run compile_applet
+      - name: Build Production App
+        run: npm run build
 
-      - name: Execute Cryptographic & Ledger Test Suite
+      - name: Run Integration Adapter Tests
+        run: npm run test:integrations
+
+      - name: Execute Offline Authentication and Transaction Security Tests
         run: npm test
 
-      # If all previous steps PASS, trigger Render to pull the fresh image
-      - name: Trigger Render Zero-Downtime Live Deploy
+      - name: Validate Render Deployment Target
+        env:
+          RENDER_SERVICE_ID: srv-dandh86gekts738k9tpg
+          RENDER_DEPLOY_HOOK_KEY: ${{ secrets.RENDER_DEPLOY_HOOK_KEY }}
         run: |
-          echo "🚀 Initiating production deployment for srv-d99sus57vvec7386p2p0..."
-          curl -X POST https://api.render.com/deploy/srv-d99sus57vvec7386p2p0?key=${{ secrets.RENDER_DEPLOY_HOOK_KEY }}
+          test -n "$RENDER_DEPLOY_HOOK_KEY" || { echo "Missing secret RENDER_DEPLOY_HOOK_KEY; refusing deployment."; exit 1; }
+          case "$RENDER_SERVICE_ID" in srv-*) ;; *) echo "Invalid Render service ID; refusing deployment."; exit 1 ;; esac
+
+      - name: Trigger Render Deployment
+        env:
+          RENDER_SERVICE_ID: srv-dandh86gekts738k9tpg
+          RENDER_DEPLOY_HOOK_KEY: ${{ secrets.RENDER_DEPLOY_HOOK_KEY }}
+        run: |
+          curl --fail --show-error --silent --request POST \
+            "https://api.render.com/deploy/$RENDER_SERVICE_ID?key=$RENDER_DEPLOY_HOOK_KEY"

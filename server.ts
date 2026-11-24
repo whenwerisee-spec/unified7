@@ -24,6 +24,7 @@ import { directBankingRouter } from './api/directBankingApi.js';
 import { treasuryAnalyticsRouter } from './api/sovereignTreasuryAnalyticsApi.js';
 import { universalGatewayRouter } from './api/sovereignUniversalGatewayApi.js';
 import { rebalancerRouter } from './api/sovereignRebalancerApi.js';
+import { integrationsApiRouter, integrationsWebhookRouter, integrationsWorkerRouter } from './src/lib/integration-adapters.js';
 import { createEnforcer, enforceExternalProofRequirement, isFinancialOperationVerified, getCriticalOperationsEnforcementState } from './src/lib/critical-operations-enforcer.js';
 import { generateVerificationReport, validateReport } from './src/lib/truth-based-reporter.js';
 import { LedgerMutex } from './src/lib/ledger-mutex.js';
@@ -1880,6 +1881,9 @@ app.use('/api/sovereign/analytics', treasuryAnalyticsRouter);
 app.use('/api/sovereign/universal', universalGatewayRouter);
 app.use('/api/sovereign/rebalancer', rebalancerRouter);
 app.use('/api/settlement', settlementCallbackRouter);
+app.use('/api/integrations/webhooks', strictLimiter, integrationsWebhookRouter);
+app.use('/api/integrations/worker', strictLimiter, integrationsWorkerRouter);
+app.use('/api/integrations', requireAuth, requireMfa, integrationsApiRouter);
 
 // Require authenticated, MFA-verified sessions for all transaction surfaces.
 app.use('/api/wallet/send', enforceTransactionAuth, enforceTransactionMfa);
@@ -14486,14 +14490,14 @@ async function startServer() {
     }
   });
 
-  // POST /api/sovereign/autopilot/evaluate — Treasury Autopilot & Smart Sweep Rules Engine
-  app.post('/api/sovereign/autopilot/evaluate', requireAuth, async (req: any, res: any) => {
-    try {
-      const result = await evaluateTreasuryAutopilotRules(req.user.id);
-      return res.json(result);
-    } catch (e: any) {
-      return res.status(500).json({ error: 'AUTOPILOT_EVALUATION_ERROR', message: e.message });
-    }
+  // Financial autopilot remains fail-closed until provider execution and
+  // independent settlement reconciliation are implemented and verified.
+  app.post('/api/sovereign/autopilot/evaluate', requireAuth, requireMfa, (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'AUTOPILOT_PROVIDER_EXECUTION_UNAVAILABLE',
+      message: 'No wallet debit, transfer, or staking action was performed. Provider-backed execution and independent confirmation are required.'
+    });
   });
 
   // GET /api/sovereign/apple-pass/:cardId — Apple Wallet Pass Payload

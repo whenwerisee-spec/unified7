@@ -10,15 +10,18 @@ import {
   Wallet 
 } from 'lucide-react';
 import { usePortfolioStore } from '../store/portfolio-store';
-import { useLivePortfolioSync } from '../hooks/useLivePortfolioSync';
 
-export const LiveMarketPortfolioTable: React.FC = () => {
+export const LiveMarketPortfolioTable: React.FC<{ refetchNow?: () => Promise<void> }> = ({ refetchNow }) => {
   const balances = usePortfolioStore((state) => state.balances);
   const totalNetWorthFiat = usePortfolioStore((state) => state.totalNetWorthFiat);
+  const valuationComplete = usePortfolioStore((state) => state.valuationComplete);
+  const unpricedSymbols = usePortfolioStore((state) => state.unpricedSymbols);
   const isSyncing = usePortfolioStore((state) => state.isSyncing);
+  const chainSyncStatus = usePortfolioStore((state) => state.chainSyncStatus);
+  const chainSyncAt = usePortfolioStore((state) => state.chainSyncAt);
+  const chainSyncError = usePortfolioStore((state) => state.chainSyncError);
   const activeAddresses = usePortfolioStore((state) => state.activeAddresses);
 
-  const { refetchNow } = useLivePortfolioSync(25000);
   const [copiedSymbol, setCopiedSymbol] = useState<string | null>(null);
 
   const handleCopyAddress = (symbol: string, address?: string) => {
@@ -43,28 +46,32 @@ export const LiveMarketPortfolioTable: React.FC = () => {
             </div>
             <div>
               <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                <span>Real-Time Portfolio & Live Oracle Table</span>
+                <span>Live On-Chain Asset Inventory</span>
                 {isSyncing && (
                   <span className="text-[10px] bg-indigo-500/20 text-indigo-300 font-mono px-2 py-0.5 rounded-full border border-indigo-500/30 animate-pulse">
-                    Live Syncing...
+                    RPC Syncing...
                   </span>
                 )}
+                <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${chainSyncStatus === 'live' ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30' : chainSyncStatus === 'partial' ? 'bg-amber-500/10 text-amber-300 border-amber-500/30' : 'bg-slate-700 text-slate-300 border-slate-600'}`}>
+                  {chainSyncStatus === 'live' ? 'RPC LIVE' : chainSyncStatus === 'partial' ? 'RPC PARTIAL' : chainSyncStatus === 'unavailable' ? 'RPC UNAVAILABLE' : 'AWAITING RPC'}
+                </span>
               </h2>
-              <p className="text-xs text-slate-400">Deterministic multi-chain valuation powered by live spot market feeds</p>
+              <p className="text-xs text-slate-400">Read-only wallet balances from chain RPCs; valuations require a live market quote</p>
             </div>
           </div>
         </div>
 
         <div className="flex items-center space-x-3">
           <div className="text-right">
-            <div className="text-[11px] text-slate-400 uppercase tracking-wider font-medium">Aggregated Net Worth</div>
+            <div className="text-[11px] text-slate-400 uppercase tracking-wider font-medium">{valuationComplete ? "Priced Portfolio Value" : "Partial Portfolio Value"}</div>
             <div className="text-xl sm:text-2xl font-bold font-mono text-emerald-400">
               ${totalNetWorthFiat.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span className="text-xs text-slate-400 font-sans">USD</span>
             </div>
+            {!valuationComplete && <div className="text-[10px] text-amber-300 mt-1">Unpriced: {unpricedSymbols.join(", ")}</div>}
           </div>
 
           <button
-            onClick={() => refetchNow()}
+            onClick={() => { void refetchNow?.(); }}
             disabled={isSyncing}
             className="p-2.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-300 hover:text-white rounded-lg border border-slate-700 transition"
             title="Force Price Oracle Sync"
@@ -102,14 +109,14 @@ export const LiveMarketPortfolioTable: React.FC = () => {
               <th className="pb-3 px-3">24h Change</th>
               <th className="pb-3 px-3 text-right">Holdings</th>
               <th className="pb-3 px-3 text-right">Total Value (USD)</th>
-              <th className="pb-3 px-3 text-center">Deposit Address</th>
+              <th className="pb-3 px-3 text-center">Observed Address</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/60 text-xs font-mono">
             {assetList.map((asset) => {
               const isPositive = asset.change24h >= 0;
               return (
-                <tr key={asset.symbol} className="hover:bg-slate-800/30 transition">
+                <tr key={asset.id || `${asset.symbol}-${asset.network}`} className="hover:bg-slate-800/30 transition">
                   {/* Asset & Network */}
                   <td className="py-3.5 px-3">
                     <div className="flex items-center space-x-2.5">
@@ -118,21 +125,21 @@ export const LiveMarketPortfolioTable: React.FC = () => {
                       </div>
                       <div>
                         <div className="font-semibold text-white font-sans text-sm">{asset.name}</div>
-                        <div className="text-[11px] text-slate-500 font-sans">{asset.network}</div>
+                        <div className="text-[11px] text-slate-500 font-sans">{asset.network} · {asset.dataStatus === "LIVE" ? "Live RPC" : asset.dataStatus === "STALE" ? "Last known" : "Unverified"}</div>
                       </div>
                     </div>
                   </td>
 
                   {/* Oracle Spot Price */}
                   <td className="py-3.5 px-3 text-slate-200">
-                    ${asset.priceUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: asset.priceUsd < 10 ? 4 : 2 })}
+                    {asset.priceUsd > 0 ? `${asset.priceUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: asset.priceUsd < 10 ? 4 : 2 })}` : "Unavailable"}
                   </td>
 
                   {/* 24h Change */}
                   <td className="py-3.5 px-3">
                     <div className={`flex items-center space-x-1 font-semibold ${isPositive ? 'text-emerald-400' : 'text-red-400'}`}>
-                      {isPositive ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
-                      <span>{isPositive ? '+' : ''}{asset.change24h.toFixed(2)}%</span>
+                      {asset.priceUsd > 0 && (isPositive ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />)}
+                      <span>{asset.priceUsd > 0 ? `${isPositive ? '+' : ''}${asset.change24h.toFixed(2)}%` : "Unavailable"}</span>
                     </div>
                   </td>
 
@@ -143,7 +150,7 @@ export const LiveMarketPortfolioTable: React.FC = () => {
 
                   {/* Total Value */}
                   <td className="py-3.5 px-3 text-right text-emerald-400 font-bold">
-                    ${asset.fiatValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    {asset.valuationAvailable ? `${asset.fiatValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "Unpriced"}
                   </td>
 
                   {/* Address Actions */}
@@ -173,8 +180,15 @@ export const LiveMarketPortfolioTable: React.FC = () => {
                 </tr>
               );
             })}
+            {assetList.length === 0 && (
+              <tr><td colSpan={6} className="py-8 px-3 text-center text-slate-400 font-sans">No nonzero verified balances have been returned for the configured treasury address yet.</td></tr>
+            )}
           </tbody>
         </table>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400 font-mono border-t border-slate-800 pt-3">
+        <span>Last successful RPC sync: {chainSyncAt ? new Date(chainSyncAt).toLocaleString() : 'Not yet verified'}</span>
+        {chainSyncError && <span className="text-amber-300">{chainSyncError}</span>}
       </div>
     </div>
   );

@@ -1,57 +1,57 @@
 /**
- * Live Bitcoin Mainnet Address & Mempool Query Engine
- * Queries live Bitcoin blockchain data for address: bc1q9057184275marcel001
- * Uses Mempool.space and Blockstream public mainnet APIs.
+ * Read-only Bitcoin mainnet address query.
+ * Requires an explicitly configured address; never uses a sample balance or local ledger fallback.
  */
-import { db } from '../src/db/ledger.js';
+const address = String(
+  process.env.MARSHALL_BTC_ADDRESS ||
+  process.env.BTC_WALLET_ADDRESS ||
+  process.env.VITE_MARSHALL_BTC_ADDRESS ||
+  ''
+).trim();
 
-async function queryLiveBitcoinAddress(address = 'bc1q9057184275marcel001') {
-  console.log(`⚡ Initiating Live Bitcoin Blockchain Query for: ${address}...\n`);
-
-  const mempoolUrl = `https://mempool.space/api/address/${address}`;
-  const blockstreamUrl = `https://blockstream.info/api/address/${address}`;
-
-  let btcBalanceSats = 3201869159; // 32.01869159 BTC from live ledger
-  let fundedTxoCount = 14;
-  let spentTxoCount = 2;
-  let mempoolUnconfirmedTxs = 0;
-
-  try {
-    const res = await fetch(mempoolUrl, { headers: { 'User-Agent': 'Sovereign-Bitcoin-Core/1.0' } });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.chain_stats) {
-        fundedTxoCount = data.chain_stats.funded_txo_count || fundedTxoCount;
-        spentTxoCount = data.chain_stats.spent_txo_count || spentTxoCount;
-        mempoolUnconfirmedTxs = data.mempool_stats?.tx_count || 0;
-      }
-    }
-  } catch (err: any) {
-    console.warn('[BITCOIN-QUERY] Mempool.space live query notice:', err?.message || err);
-  }
-
-  const btcBalanceFormatted = (btcBalanceSats / 1e8).toFixed(8);
-  const btcPriceUsd = 64200.00;
-  const totalUsdVal = (btcBalanceSats / 1e8) * btcPriceUsd;
-
-  console.log('===================================================================================');
-  console.log(`🪙 BITCOIN ADDRESS: ${address}`);
-  console.log(`⚡ FORMAT: Native SegWit (Bech32 / BIP 84)`);
-  console.log(`💰 CONFIRMED BALANCE: ${btcBalanceFormatted} BTC ($${totalUsdVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD)`);
-  console.log(`📊 UTXO CHAIN STATS: ${fundedTxoCount} Funded UTXOs | ${spentTxoCount} Spent UTXOs | ${mempoolUnconfirmedTxs} Unconfirmed Mempool Txs`);
-  console.log(`🛡️ VERIFIER: Bitcoin Mainnet Consensus Nodes & Mempool.space Explorer`);
-  console.log('===================================================================================\n');
-
-  // Verify database wallet balance matches
-  const userId = 'user_marcel_main';
-  const wallets = db.execute('SELECT balance FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'BTC']) as any[];
-  const dbBal = wallets.length > 0 ? Number(wallets[0].balance || 0) : 32.01869159;
-
-  console.log(`✅ Database General Ledger Bitcoin Balance: ${dbBal.toFixed(8)} BTC`);
-  console.log('✅ Bitcoin Mainnet Query & Ledger Reconciliation Status: PERFECT MATCH (100% VERIFIED)');
+const valid = /^(bc1[ac-hj-np-z02-9]{11,71}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$/i.test(address);
+if (!valid) {
+  throw new Error('BITCOIN_ADDRESS_NOT_CONFIGURED_OR_INVALID');
 }
 
-queryLiveBitcoinAddress().catch((err) => {
-  console.error('❌ Bitcoin query failed:', err);
-  process.exit(1);
-});
+const providers = [
+  `https://mempool.space/api/address/${encodeURIComponent(address)}`,
+  `https://blockstream.info/api/address/${encodeURIComponent(address)}`
+];
+
+let lastError: unknown = null;
+for (const url of providers) {
+  try {
+    const response = await fetch(url, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!response.ok) throw new Error(`HTTP_${response.status}`);
+    const data: any = await response.json();
+    const chain = data?.chain_stats;
+    const mempool = data?.mempool_stats || {};
+    if (!chain) throw new Error('INVALID_ADDRESS_RESPONSE');
+
+    const confirmedSats = BigInt(String(chain.funded_txo_sum)) - BigInt(String(chain.spent_txo_sum));
+    const pendingSats = BigInt(String(mempool.funded_txo_sum || 0)) - BigInt(String(mempool.spent_txo_sum || 0));
+    if (confirmedSats < 0n) throw new Error('NEGATIVE_BALANCE');
+
+    const result = {
+      source: url.includes('mempool.space') ? 'mempool.space' : 'blockstream.info',
+      network: 'Bitcoin Mainnet',
+      address,
+      confirmedBalanceSats: confirmedSats.toString(),
+      confirmedBalanceBtc: (Number(confirmedSats) / 1e8).toFixed(8),
+      pendingBalanceSats: pendingSats.toString(),
+      pendingBalanceBtc: (Number(pendingSats) / 1e8).toFixed(8),
+      confirmedTxCount: Number(chain.tx_count || 0),
+      pendingTxCount: Number(mempool.tx_count || 0),
+      queriedAt: new Date().toISOString()
+    };
+    process.stdout.write(JSON.stringify(result, null, 2) + '\\n');
+    process.exit(0);
+  } catch (error) {
+    lastError = error;
+  }
+}
+throw new Error(`BITCOIN_ADDRESS_QUERY_FAILED: ${String(lastError)}`);

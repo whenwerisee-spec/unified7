@@ -1,30 +1,61 @@
 /**
- * Unified Portfolio & Multi-Asset State Synchronization Engine
- * Implements a single source of truth for all on-chain balances,
- * derived fiat valuations, active addresses, and aggregated total net worth.
+ * Unified portfolio derivation.
+ *
+ * Provider balances are the source of quantities. Oracle prices are optional:
+ * missing prices remain explicitly unvalued and are never treated as $0 value.
+ * Raw token units are computed with decimal strings/BigInt, not floating point.
  */
 
+export interface RawAssetHolding {
+  amount: number | string;
+  depositAddress?: string;
+  contractAddress?: string;
+  ticker?: string;
+  name?: string;
+  decimals?: number;
+  network?: string;
+  priceUsd?: number;
+  verifiedAt?: string;
+  stale?: boolean;
+  pendingAmount?: string;
+  source?: string;
+  confirmedTxCount?: number;
+  pendingTxCount?: number;
+}
+
 export interface AssetBalance {
-  symbol: string;           // e.g. 'ETH', 'BTC', 'USDC', 'SOL'
-  name: string;             // e.g. 'Ethereum', 'Bitcoin'
-  decimals: number;         // e.g. 18 for ETH, 8 for BTC, 6 for USDC
-  balanceRaw: string;       // Stringified BigInt/raw amount to avoid precision loss
-  balanceFormatted: string; // Human-readable token amount (e.g. '1.4520')
-  priceUsd: number;         // Oracle spot price in USD
-  fiatValue: number;        // Derived: parseFloat(balanceFormatted) * priceUsd
-  change24h: number;        // 24h percentage change
-  network: string;          // e.g. 'Ethereum', 'Bitcoin', 'Solana'
-  depositAddress?: string;  // Primary mapped address
+  id: string;
+  symbol: string;
+  name: string;
+  decimals: number;
+  balanceRaw: string;
+  balanceFormatted: string;
+  priceUsd: number;
+  fiatValue: number;
+  valuationAvailable: boolean;
+  dataStatus: 'LIVE' | 'STALE' | 'UNVERIFIED';
+  verifiedAt?: string;
+  change24h: number;
+  network: string;
+  depositAddress?: string;
+  contractAddress?: string;
+  pendingAmount?: string;
+  source?: string;
+  confirmedTxCount?: number;
+  pendingTxCount?: number;
 }
 
 export interface PortfolioState {
   activeAddresses: {
-    connectedWallet?: string | null;  // Active EIP-1193 browser extension address
-    selectedVault?: string | null;     // Decrypted / active local vault address
-    monitoredAddresses: string[];      // Additional tracked addresses
+    connectedWallet?: string | null;
+    selectedVault?: string | null;
+    bitcoin?: string | null;
+    monitoredAddresses: string[];
   };
   balances: Record<string, AssetBalance>;
-  totalNetWorthFiat: number;           // Calculated EXACTLY ONCE here
+  totalNetWorthFiat: number;
+  valuationComplete: boolean;
+  unpricedSymbols: string[];
   lastSyncedTimestamp: number;
 }
 
@@ -36,26 +67,59 @@ export interface OracleMeta {
   network: string;
 }
 
-// Global default oracle price feeds (fallback / baseline)
 export const DEFAULT_ORACLE_PRICES: Record<string, OracleMeta> = {
-  BTC: { name: 'Bitcoin', priceUsd: 98450.0, change24h: 1.2, decimals: 8, network: 'Bitcoin' },
-  ETH: { name: 'Ethereum', priceUsd: 3350.0, change24h: -0.4, decimals: 18, network: 'Ethereum' },
-  SOL: { name: 'Solana', priceUsd: 145.0, change24h: 2.1, decimals: 9, network: 'Solana' },
-  USDC: { name: 'USD Coin', priceUsd: 1.0, change24h: 0.0, decimals: 6, network: 'Ethereum / Base' },
-  USDF: { name: 'Falcon USD', priceUsd: 1.0, change24h: 0.0, decimals: 18, network: 'Ethereum' },
-  XAUT: { name: 'Tether Gold', priceUsd: 2350.0, change24h: 0.5, decimals: 6, network: 'Ethereum' },
-  LEO: { name: 'UNUS SED LEO', priceUsd: 5.85, change24h: -0.1, decimals: 18, network: 'Ethereum' },
-  POL: { name: 'Polygon', priceUsd: 0.52, change24h: 1.5, decimals: 18, network: 'Polygon' },
-  WISE_CAD: { name: 'Wise CAD Balance', priceUsd: 0.74, change24h: 0.00, decimals: 2, network: 'Wise Payout' },
-  WISE_USD: { name: 'Wise USD Cash', priceUsd: 1.00, change24h: 0.00, decimals: 2, network: 'Wise Banking' },
+  BTC: { name: 'Bitcoin', priceUsd: 0, change24h: 0, decimals: 8, network: 'Bitcoin' },
+  OP: { name: 'Optimism', priceUsd: 0, change24h: 0, decimals: 18, network: 'Optimism' },
+  ARB: { name: 'Arbitrum', priceUsd: 0, change24h: 0, decimals: 18, network: 'Arbitrum' },
+  BNB: { name: 'BNB', priceUsd: 0, change24h: 0, decimals: 18, network: 'BNB Smart Chain' },
+  ETH: { name: 'Ethereum', priceUsd: 0, change24h: 0, decimals: 18, network: 'Ethereum' },
+  SOL: { name: 'Solana', priceUsd: 0, change24h: 0, decimals: 9, network: 'Solana' },
+  USDC: { name: 'USD Coin', priceUsd: 0, change24h: 0, decimals: 6, network: 'Ethereum / Base' },
+  USDF: { name: 'Falcon USD', priceUsd: 0, change24h: 0, decimals: 18, network: 'Ethereum' },
+  XAUT: { name: 'Tether Gold', priceUsd: 0, change24h: 0, decimals: 6, network: 'Ethereum' },
+  LEO: { name: 'UNUS SED LEO', priceUsd: 0, change24h: 0, decimals: 18, network: 'Ethereum' },
+  POL: { name: 'Polygon', priceUsd: 0, change24h: 0, decimals: 18, network: 'Polygon' },
+  WISE_CAD: { name: 'Wise CAD Balance', priceUsd: 0, change24h: 0, decimals: 2, network: 'Wise Banking' },
+  WISE_USD: { name: 'Wise USD Cash', priceUsd: 0, change24h: 0, decimals: 2, network: 'Wise Banking' },
+  WISE_EUR: { name: 'Wise EUR Balance', priceUsd: 0, change24h: 0, decimals: 2, network: 'Wise Banking' },
+  WISE_GBP: { name: 'Wise GBP Balance', priceUsd: 0, change24h: 0, decimals: 2, network: 'Wise Banking' }
 };
 
-/**
- * Derives the unified PortfolioState by computing each asset balance and summing
- * totalNetWorthFiat in one deterministic pass.
- */
+/** Expand ordinary or scientific numeric notation into a non-exponential decimal string. */
+function expandDecimal(input: string): string | null {
+  const value = input.trim();
+  if (!/^-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value)) return null;
+  if (value.startsWith('-')) return null;
+  const [coefficient, exponentText] = value.toLowerCase().split('e');
+  const exponent = Number(exponentText || 0);
+  if (!Number.isSafeInteger(exponent) || Math.abs(exponent) > 100) return null;
+  const dot = coefficient.indexOf('.');
+  const integerDigits = dot < 0 ? coefficient.length : dot;
+  const digits = coefficient.replace('.', '');
+  const decimalPosition = integerDigits + exponent;
+  if (decimalPosition <= 0) return '0.' + '0'.repeat(-decimalPosition) + digits;
+  if (decimalPosition >= digits.length) return digits + '0'.repeat(decimalPosition - digits.length);
+  return digits.slice(0, decimalPosition) + '.' + digits.slice(decimalPosition);
+}
+
+function toTokenUnits(input: number | string, decimals: number): { raw: string; formatted: string; amount: number } | null {
+  const source = expandDecimal(String(input));
+  if (source === null) return null;
+  const [wholePart, fractionPart = ''] = source.split('.');
+  const whole = wholePart || '0';
+  if (!/^\d+$/.test(whole) || !/^\d*$/.test(fractionPart)) return null;
+  if (fractionPart.length > decimals && /[1-9]/.test(fractionPart.slice(decimals))) return null;
+  const fraction = fractionPart.slice(0, decimals).padEnd(decimals, '0');
+  const raw = (BigInt(whole) * (10n ** BigInt(decimals)) + BigInt(fraction || '0')).toString();
+  const displayFraction = fractionPart.slice(0, decimals).replace(/0+$/, '');
+  const formatted = displayFraction ? `${whole}.${displayFraction}` : whole;
+  const amount = Number(source);
+  if (!Number.isFinite(amount)) return null;
+  return { raw, formatted, amount };
+}
+
 export function computeUnifiedPortfolioState(
-  rawHoldings: Record<string, { amount: number | string; depositAddress?: string }>,
+  rawHoldings: Record<string, RawAssetHolding>,
   activeAddresses: {
     connectedWallet?: string | null;
     selectedVault?: string | null;
@@ -64,45 +128,53 @@ export function computeUnifiedPortfolioState(
   customPrices?: Record<string, number>
 ): PortfolioState {
   const balances: Record<string, AssetBalance> = {};
+  const unpricedSymbols: string[] = [];
   let totalNetWorthFiat = 0;
 
   for (const [symbol, holding] of Object.entries(rawHoldings)) {
-    const meta: OracleMeta = DEFAULT_ORACLE_PRICES[symbol] || {
-      name: symbol,
-      priceUsd: 1.0,
-      change24h: 0.0,
+    const displaySymbol = holding?.ticker || symbol;
+    const meta: OracleMeta = DEFAULT_ORACLE_PRICES[displaySymbol] || {
+      name: displaySymbol,
+      priceUsd: 0,
+      change24h: 0,
       decimals: 18,
       network: 'EVM'
     };
+    const decimals = Math.max(0, Math.min(Number.isInteger(holding?.decimals) ? Number(holding?.decimals) : meta.decimals, 36));
+    const tokenUnits = toTokenUnits(holding?.amount ?? 0, decimals);
+    const customPrice = customPrices?.[symbol];
+    const candidatePrice = Number(customPrice) > 0 ? customPrice : (holding?.priceUsd ?? meta.priceUsd);
+    const safePrice = Number.isFinite(Number(candidatePrice)) && Number(candidatePrice) > 0
+      ? Number(candidatePrice)
+      : 0;
+    const amount = tokenUnits?.amount ?? 0;
+    const valuationAvailable = tokenUnits !== null && (amount === 0 || safePrice > 0);
+    const fiatValue = valuationAvailable ? amount * safePrice : 0;
 
-    const priceUsd = customPrices && customPrices[symbol] !== undefined 
-      ? customPrices[symbol] 
-      : meta.priceUsd;
-
-    const rawAmount = holding && holding.amount !== undefined ? holding.amount : 0;
-    const amountNum = typeof rawAmount === 'string' ? parseFloat(rawAmount) || 0 : (Number.isFinite(Number(rawAmount)) ? Number(rawAmount) : 0);
-    const safePrice = Number.isFinite(Number(priceUsd)) ? Number(priceUsd) : 1.0;
-    const fiatVal = amountNum * safePrice;
-
-    const safeDecimals = Math.max(0, Math.min(Number(meta.decimals) || 18, 6));
-    const rawMultiplier = Math.floor(amountNum * Math.pow(10, safeDecimals));
-    const safeRawStr = Number.isFinite(rawMultiplier) && rawMultiplier >= 0 ? BigInt(rawMultiplier).toString() : '0';
-    const fixDigits = Math.max(0, Math.min(meta.decimals > 8 ? 4 : (meta.decimals || 4), 20));
+    if (!valuationAvailable) unpricedSymbols.push(symbol);
+    if (valuationAvailable && Number.isFinite(fiatValue)) totalNetWorthFiat += fiatValue;
 
     balances[symbol] = {
-      symbol,
-      name: meta.name || symbol,
-      decimals: meta.decimals || 18,
-      balanceRaw: safeRawStr,
-      balanceFormatted: Number.isFinite(amountNum) ? amountNum.toFixed(fixDigits) : '0.0000',
+      id: symbol,
+      symbol: displaySymbol,
+      name: holding?.name || meta.name || displaySymbol,
+      decimals,
+      balanceRaw: tokenUnits?.raw ?? '',
+      balanceFormatted: tokenUnits?.formatted ?? 'Unavailable',
       priceUsd: safePrice,
-      fiatValue: Number.isFinite(fiatVal) ? fiatVal : 0,
-      change24h: meta.change24h || 0,
-      network: meta.network || 'EVM',
-      depositAddress: holding?.depositAddress
+      fiatValue: Number.isFinite(fiatValue) ? fiatValue : 0,
+      valuationAvailable: valuationAvailable && Number.isFinite(fiatValue),
+      dataStatus: holding?.stale ? 'STALE' : holding?.verifiedAt ? 'LIVE' : 'UNVERIFIED',
+      verifiedAt: holding?.verifiedAt,
+      change24h: Number.isFinite(meta.change24h) ? meta.change24h : 0,
+      network: holding?.network || meta.network || 'EVM',
+      depositAddress: holding?.depositAddress,
+      contractAddress: holding?.contractAddress,
+      pendingAmount: holding?.pendingAmount,
+      source: holding?.source,
+      confirmedTxCount: holding?.confirmedTxCount,
+      pendingTxCount: holding?.pendingTxCount
     };
-
-    totalNetWorthFiat += fiatVal;
   }
 
   return {
@@ -113,6 +185,8 @@ export function computeUnifiedPortfolioState(
     },
     balances,
     totalNetWorthFiat,
+    valuationComplete: unpricedSymbols.length === 0,
+    unpricedSymbols: unpricedSymbols.sort(),
     lastSyncedTimestamp: Date.now()
   };
 }

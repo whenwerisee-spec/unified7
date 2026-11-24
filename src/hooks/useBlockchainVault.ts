@@ -36,10 +36,11 @@ export function useBlockchainVault() {
     try {
       const res = await fetch('/api/sovereign/blockchain/vault-summary');
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         setVaultSummary(data.summary);
       } else {
-        setError('Vault summary read standby');
+        setVaultSummary(null);
+        setError(String(data.message || data.error || 'Authoritative vault data is unavailable.'));
       }
     } catch (err: any) {
       setError(err?.message || 'Vault network error');
@@ -52,8 +53,10 @@ export function useBlockchainVault() {
     try {
       const res = await fetch('/api/sovereign/blockchain/gas-prices');
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         setGasPrices(data.gasPrices);
+      } else {
+        setGasPrices(null);
       }
     } catch {
       // Non-fatal

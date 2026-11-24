@@ -20,15 +20,12 @@ export async function fetchFormattedWiseBalances() {
     return {
       success: true,
       source: 'wise_live_ws',
-      profileName: 'Marcel laframboise',
-      businessName: result.businessName || 'sovereigns',
-      profileId: result.profileId || 101924589,
-      accountNumber: result.accountNumber || '176576596814061',
-      routingNumber: result.routingNumber || '084009519',
-      bankName: result.bankName || 'Wise US Inc (Wilmington, DE, USA)',
+      status: 'provider_data_received',
+      profileIds: [...new Set((result.balances || []).map((balance: any) => String(balance.profileId)))],
       cadBalance: result.cadBalance,
       usdBalance: result.usdBalance,
       totalUSD: result.totalUSD,
+      valuationStatus: result.valuationStatus,
       cadToUsdRate: result.cadRate,
       balances: result.balances || [],
       fetchedAt: new Date().toISOString()
@@ -79,6 +76,11 @@ export function initWiseWebSocketServer(server: HttpServer) {
   console.log('[WiseWS] Real-Time Wise WebSocket Server mounted at /api/ws/wise');
 
   wssInstance.on('connection', async (ws: WebSocket, req) => {
+    // This WebSocket upgrade has no verified session-authentication adapter.
+    // Reject connections rather than exposing account balances to anonymous clients.
+    ws.close(1008, 'AUTH_REQUIRED');
+    return;
+
     const clientIp = req.socket.remoteAddress || 'unknown';
     const client: WiseClientConnection = {
       ws,

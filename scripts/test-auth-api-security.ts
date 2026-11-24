@@ -193,6 +193,61 @@ async function main() {
     assert(tradeAttempt2.status === 400, `Expected idempotent replay 400, got ${tradeAttempt2.status}`);
     assert(JSON.stringify(tradeBody1) === JSON.stringify(tradeBody2), 'Expected replayed idempotency response body to match original cached response.');
 
+    // Withdrawal and ledger routes must reject anonymous callers.
+    const anonymousInitiate = await fetch(`${base}/api/withdrawal/initiate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bankId: 'manulife', amountCad: 1 })
+    });
+    assert(anonymousInitiate.status === 401, `Expected anonymous bank initiation 401, got ${anonymousInitiate.status}`);
+
+    const anonymousReturn = await fetch(`${base}/api/withdrawal/pacs004-payment-return`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ originalTxId: 'missing', returnAmountCad: 1 })
+    });
+    assert(anonymousReturn.status === 401, `Expected anonymous payment return 401, got ${anonymousReturn.status}`);
+
+    const anonymousLedger = await fetch(`${base}/api/withdrawal/ledger/balance`);
+    assert(anonymousLedger.status === 401, `Expected anonymous ledger read 401, got ${anonymousLedger.status}`);
+
+    const anonymousWise = await fetch(`${base}/api/wise/balances`);
+    assert(anonymousWise.status === 401, `Expected anonymous Wise balance read 401, got ${anonymousWise.status}`);
+
+    const anonymousCoinbase = await fetch(`${base}/api/coinbase/balances`);
+    assert(anonymousCoinbase.status === 401, `Expected anonymous Coinbase balance read 401, got ${anonymousCoinbase.status}`);
+
+    const anonymousBlockchain = await fetch(`${base}/api/sovereign/blockchain/vault-summary`);
+    assert(anonymousBlockchain.status === 401, `Expected anonymous blockchain portfolio read 401, got ${anonymousBlockchain.status}`);
+
+    // An authenticated MFA session must still receive an explicit unavailable
+    // response rather than a fabricated bank authorization or ledger credit.
+    const initiateWithSession = await fetch(`${base}/api/withdrawal/initiate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie: cookie2 },
+      body: JSON.stringify({ bankId: 'manulife', amountCad: 1 })
+    });
+    assert(initiateWithSession.status === 501, `Expected bank adapter unavailable 501, got ${initiateWithSession.status}`);
+    const initiateBody = await initiateWithSession.json();
+    assert(initiateBody?.error === 'BANK_AUTHORIZATION_ADAPTER_NOT_CONNECTED', 'Expected explicit unavailable bank adapter response.');
+
+    const returnWithSession = await fetch(`${base}/api/withdrawal/pacs004-payment-return`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie: cookie2 },
+      body: JSON.stringify({ originalTxId: 'missing', returnAmountCad: 1 })
+    });
+    assert(returnWithSession.status === 501, `Expected bank return adapter unavailable 501, got ${returnWithSession.status}`);
+
+    const cardDetails = await fetch(`${base}/api/withdrawal/wise/card/details`, {
+      headers: { cookie: cookie2 }
+    });
+    assert(cardDetails.status === 503, `Expected Wise card details unavailable 503, got ${cardDetails.status}`);
+
+    const cardTransactions = await fetch(`${base}/api/withdrawal/wise/card/transactions`, {
+      headers: { cookie: cookie2 }
+    });
+    assert(cardTransactions.status === 503, `Expected Wise card transactions unavailable 503, got ${cardTransactions.status}`);
+
     console.log('Auth API security integration tests passed.');
   } finally {
     if (serverProc && !serverProc.killed) {

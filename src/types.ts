@@ -22,6 +22,8 @@ export interface Holding {
   symbol: string;
   amount: number;
   avgBuyPrice: number;
+  network?: string;
+  dataStatus?: 'LIVE' | 'STALE' | 'UNVERIFIED';
 }
 
 export interface StakedAssetPosition {

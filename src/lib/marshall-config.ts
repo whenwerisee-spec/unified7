@@ -6,7 +6,7 @@ export type MarshallConfigSnapshot = {
   baseline: number | null;
   hasPrivateKey: boolean;
   lastUpdate: string | null;
-  status: 'STABLE' | 'UNCONFIGURED';
+  status: 'ADDRESS_CONFIGURED_READ_ONLY' | 'UNCONFIGURED';
 };
 
 export function deriveMarshallAddress(env: NodeJS.ProcessEnv = process.env): string {
@@ -36,14 +36,14 @@ export function deriveMarshallAddress(env: NodeJS.ProcessEnv = process.env): str
 export function getMarshallConfigSnapshot(env: NodeJS.ProcessEnv = process.env): MarshallConfigSnapshot {
   const address = deriveMarshallAddress(env);
   const hasPrivateKey = Boolean(env.MARSHALL_WALLET_PRIVATE_KEY);
-  const status = address ? 'STABLE' : 'UNCONFIGURED';
+  const status = address ? 'ADDRESS_CONFIGURED_READ_ONLY' : 'UNCONFIGURED';
 
   return {
     address,
     ledgerBalance: address ? null : null,
     baseline: address ? null : null,
     hasPrivateKey,
-    lastUpdate: address ? new Date().toISOString() : null,
+    lastUpdate: null,
     status
   };
 }

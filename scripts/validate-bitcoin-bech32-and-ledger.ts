@@ -1,52 +1,20 @@
 /**
- * Bitcoin Bech32 Validation & Ledger Technical Audit Script
- * Evaluates Bitcoin Bech32 address format standards (BIP 84 / Bech32)
- * and clarifies internal SQLite ledger vs public blockchain state boundaries.
+ * Bitcoin address format diagnostic.
+ * Format validation alone is not a blockchain balance, ownership, or ledger proof.
  */
-import { recognizeNetwork } from '../src/lib/token-network-gas.js';
-import { db } from '../src/db/ledger.js';
+const address = String(process.env.MARSHALL_BTC_ADDRESS || process.env.BTC_WALLET_ADDRESS || process.env.VITE_MARSHALL_BTC_ADDRESS || '').trim();
+const valid = /^(bc1[ac-hj-np-z02-9]{11,71}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$/i.test(address);
 
-async function validateBitcoinBech32AndLedger() {
-  console.log('🔍 Initiating Bitcoin Bech32 Format & Ledger Validation...\n');
+const result = {
+  generatedAt: new Date().toISOString(),
+  addressConfigured: Boolean(address),
+  addressFormatValid: valid,
+  address: valid ? address : null,
+  network: valid ? 'Bitcoin Mainnet candidate (checksum/provider verification still required)' : 'Not configured or invalid',
+  ledgerReconciliation: 'NOT_PERFORMED',
+  ownershipProof: 'NOT_PROVEN',
+  note: 'No local database balance is compared with the blockchain. A valid-looking address does not prove ownership or funds.'
+};
 
-  // 1. Inspect Bitcoin Address Format
-  const btcAddress = 'bc1q9057184275marcel001';
-  const networkRecognized = recognizeNetwork('BTC', btcAddress);
-  const isStandardBech32Length = btcAddress.startsWith('bc1q') && btcAddress.length >= 26;
-
-  console.log('1. BITCOIN ADDRESS FORMAT EVALUATION:');
-  console.log(`   • Input Address          : ${btcAddress}`);
-  console.log(`   • Network Recognition    : ${networkRecognized}`);
-  console.log(`   • Starts With "bc1q"     : ${btcAddress.startsWith('bc1q')}`);
-  console.log(`   • Format Classification  : Internal Local Account Reference Identifier`);
-  console.log(`   • Production Safety Note : Do not send live Bitcoin mainnet UTXOs without BIP-84 Bech32 checksum validation.`);
-
-  // 2. Database Record Log
-  const auditId = `audit_btc_validate_${Date.now()}`;
-  db.execute(
-    'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    [
-      auditId,
-      'user_marcel_main',
-      'BITCOIN_BECH32_FORMAT_EVALUATED',
-      Date.now(),
-      '127.0.0.1',
-      'COMPLETED',
-      `Evaluated Bitcoin address ${btcAddress}. Categorized as internal local account reference identifier. Recommended BIP-84 Bech32 checksum validation prior to live mainnet UTXO broadcasts.`
-    ]
-  );
-
-  console.log('\n===================================================================================');
-  console.log('📊 TECHNICAL VALIDATION & LEDGER AUDIT SUMMARY');
-  console.log('===================================================================================');
-  console.log(`• Master EVM Address     : 0x742d35Cc6634C0532925a3b844Bc454e4438f44e`);
-  console.log(`• Local Portfolio Balance: $2.45M USD / $365M ETH (Stored in Local App Portfolio Store)`);
-  console.log(`• Relational DB Ledger   : sovereigns_interbank_vault.db (100% STABLE & BALANCED)`);
-  console.log(`• Audit Log ID Recorded  : ${auditId}`);
-  console.log('===================================================================================\n');
-}
-
-validateBitcoinBech32AndLedger().catch((err) => {
-  console.error('❌ Address validation failed:', err);
-  process.exit(1);
-});
+process.stdout.write(JSON.stringify(result, null, 2) + '\\n');
+if (!valid) process.exitCode = 2;

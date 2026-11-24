@@ -4,7 +4,8 @@ import {
   PortfolioState, 
   computeUnifiedPortfolioState, 
   DEFAULT_ORACLE_PRICES,
-  OracleMeta
+  OracleMeta,
+  RawAssetHolding
 } from '../lib/portfolio-sync';
 
 export interface InFlightBridgeTx {
@@ -20,7 +21,22 @@ export interface InFlightBridgeTx {
 export interface OptimizedStore extends PortfolioState {
   isSyncing: boolean;
   isFetchingInBackground: boolean;
-  rawHoldings: Record<string, { amount: number | string; depositAddress?: string }>;
+  rawHoldings: Record<string, RawAssetHolding>;
+  chainSyncStatus: 'never' | 'live' | 'partial' | 'unavailable';
+  chainSyncAt: number | null;
+  chainSyncError: string | null;
+  wiseSyncStatus: 'never' | 'live' | 'unavailable';
+  wiseSyncAt: number | null;
+  wiseSyncError: string | null;
+  coinbaseSyncStatus: 'never' | 'live' | 'unavailable';
+  coinbaseSyncAt: number | null;
+  coinbaseSyncError: string | null;
+  bitcoinSyncStatus: 'never' | 'live' | 'unavailable';
+  bitcoinSyncAt: number | null;
+  bitcoinSyncError: string | null;
+  connectedWalletSyncStatus: 'never' | 'live' | 'unavailable';
+  connectedWalletSyncAt: number | null;
+  connectedWalletSyncError: string | null;
   oraclePrices: Record<string, number>;
   inFlightBridges: InFlightBridgeTx[];
   optimisticBridges: Record<string, any>;
@@ -42,11 +58,42 @@ export interface OptimizedStore extends PortfolioState {
   setActiveAddresses: (addresses: {
     connectedWallet?: string | null;
     selectedVault?: string | null;
+    bitcoin?: string | null;
     monitoredAddresses?: string[];
   }) => void;
   syncBalances: (
-    newHoldings?: Record<string, { amount: number | string; depositAddress?: string }>, 
+    newHoldings?: Record<string, RawAssetHolding>,
     newPrices?: Record<string, number>
+  ) => void;
+  syncConnectedWalletBalances: (
+    newHoldings: Record<string, RawAssetHolding>,
+    status: 'live' | 'unavailable',
+    chainId: number,
+    address: string,
+    error?: string | null
+  ) => void;
+  syncBitcoinBalances: (
+    newHoldings: Record<string, RawAssetHolding>,
+    status: 'live' | 'unavailable',
+    address?: string | null,
+    error?: string | null
+  ) => void;
+  syncCoinbaseBalances: (
+    newHoldings: Record<string, RawAssetHolding>,
+    status: 'live' | 'unavailable',
+    error?: string | null
+  ) => void;
+  syncWiseBalances: (
+    newHoldings: Record<string, RawAssetHolding>,
+    status: 'live' | 'unavailable',
+    error?: string | null
+  ) => void;
+  syncChainBalances: (
+    newHoldings: Record<string, RawAssetHolding>,
+    successfulChainIds: number[],
+    status: 'live' | 'partial' | 'unavailable',
+    error?: string | null,
+    partialChainIds?: number[]
   ) => void;
   setSyncing: (isSyncing: boolean) => void;
   trackBridgeTransaction: (tx: InFlightBridgeTx) => void;
@@ -54,21 +101,8 @@ export interface OptimizedStore extends PortfolioState {
   clearBridgeTransaction: (txHash: string) => void;
 }
 
-// Initial baseline holdings (Live data will override these on first sync)
-const INITIAL_HOLDINGS: Record<string, { amount: number | string; depositAddress?: string }> = {
-  BTC: { amount: 1280.50, depositAddress: 'bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u' },
-  ETH: { amount: 109094.2859, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  OP: { amount: 1907246844.7064, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  ARB: { amount: 953623422.3532, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  SOL: { amount: 0, depositAddress: '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU' },
-  USDC: { amount: 422611769.18, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  USDF: { amount: 260668051.49, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  XAUT: { amount: 31045.29, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  LEO: { amount: 8981561.45, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  POL: { amount: 4715975.07, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  WISE_CAD: { amount: 0, depositAddress: 'Wise Balance (CAD)' },
-  WISE_USD: { amount: 1791100.00, depositAddress: 'Wise Cash (USD)' },
-};
+// Production starts with no assumed holdings. Authoritative providers populate this map.
+const INITIAL_HOLDINGS: Record<string, RawAssetHolding> = {};
 
 const initialPrices: Record<string, number> = Object.fromEntries(
   Object.entries(DEFAULT_ORACLE_PRICES).map(([k, v]: [string, OracleMeta]) => [k, v.priceUsd])
@@ -76,19 +110,12 @@ const initialPrices: Record<string, number> = Object.fromEntries(
 
 const initialUnified = computeUnifiedPortfolioState(
   INITIAL_HOLDINGS,
-  { connectedWallet: null, selectedVault: null, monitoredAddresses: [] },
+  { connectedWallet: null, selectedVault: null, bitcoin: null, monitoredAddresses: [] },
   initialPrices
 );
 
-// Instantiate background web worker safely in browser context
+// Authoritative balances are synchronized by authenticated provider/RPC fetches.
 let syncWorker: Worker | null = null;
-if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
-  try {
-    syncWorker = new Worker(new URL('../lib/optimized-sync.worker.ts', import.meta.url), { type: 'module' });
-  } catch (e) {
-    console.warn('[PortfolioStore] Web Worker initialization fallback:', e);
-  }
-}
 
 export const usePortfolioStore = create<OptimizedStore>((set, get) => {
   // Bind worker message listener on startup
@@ -106,6 +133,21 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
     ...initialUnified,
     isSyncing: false,
     isFetchingInBackground: false,
+    chainSyncStatus: 'never',
+    chainSyncAt: null,
+    chainSyncError: null,
+    wiseSyncStatus: 'never',
+    wiseSyncAt: null,
+    wiseSyncError: null,
+    coinbaseSyncStatus: 'never',
+    coinbaseSyncAt: null,
+    coinbaseSyncError: null,
+    bitcoinSyncStatus: 'never',
+    bitcoinSyncAt: null,
+    bitcoinSyncError: null,
+    connectedWalletSyncStatus: 'never',
+    connectedWalletSyncAt: null,
+    connectedWalletSyncError: null,
     rawHoldings: INITIAL_HOLDINGS,
     oraclePrices: initialPrices,
     inFlightBridges: [],
@@ -113,7 +155,6 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
 
     bootFromLocalDiskCache: async () => {
       if (typeof window === 'undefined' || typeof indexedDB === 'undefined') return;
-
       try {
         const request = indexedDB.open('core_portfolio_cache', 1);
         request.onupgradeneeded = () => {
@@ -124,82 +165,44 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
         request.onsuccess = () => {
           const db = request.result;
           if (!db.objectStoreNames.contains('state_history')) return;
-
           const tx = db.transaction('state_history', 'readonly');
           const getReq = tx.objectStore('state_history').get('latest_portfolio');
           getReq.onsuccess = () => {
-            if (getReq.result) {
-              // Instant display layer mounting from disk cache in <15ms
-              const cached = getReq.result as PortfolioState;
-              set({
-                balances: cached.balances || get().balances,
-                totalNetWorthFiat: cached.totalNetWorthFiat ?? get().totalNetWorthFiat,
-                lastSyncedTimestamp: cached.lastSyncedTimestamp || get().lastSyncedTimestamp,
-                activeAddresses: cached.activeAddresses || get().activeAddresses
-              });
-            }
+            if (!getReq.result) return;
+            const cached = getReq.result as PortfolioState;
+            const staleBalances = Object.fromEntries(
+              Object.entries(cached.balances || {}).map(([key, asset]) => [key, {
+                ...asset,
+                dataStatus: 'STALE' as const,
+                valuationAvailable: false,
+                fiatValue: 0
+              }])
+            );
+            set({
+              balances: staleBalances,
+              totalNetWorthFiat: 0,
+              valuationComplete: false,
+              unpricedSymbols: Object.values(staleBalances).map(asset => asset.symbol),
+              lastSyncedTimestamp: cached.lastSyncedTimestamp || null,
+              activeAddresses: cached.activeAddresses || get().activeAddresses
+            });
           };
         };
       } catch (err) {
-        console.warn('[PortfolioStore] SWR disk cache boot error:', err);
+        console.warn('[PortfolioStore] Cached portfolio display unavailable:', err);
       }
     },
 
     getSyncWorkerInstance: () => syncWorker,
 
-    ingestGatewayPayload: (payloads: any) => {
-      if (!payloads) return;
-      set((state) => {
-        const nextHoldings = { ...state.rawHoldings };
-        if (payloads.stripe?.balanceUsd !== undefined) {
-          nextHoldings.STRIPE_USD = { amount: Number(payloads.stripe.balanceUsd) || 0 };
-        }
-        if (payloads.wise?.cadBalance !== undefined) {
-          nextHoldings.WISE_CAD = { amount: Number(payloads.wise.cadBalance) || 0 };
-        }
-        if (payloads.wise?.usdBalance !== undefined) {
-          const wiseUsdAmt = Number(payloads.wise.usdBalance) || 0;
-          // Guard: Preserve massive baseline if live returns 0
-          if (wiseUsdAmt > 0 || (nextHoldings.WISE_USD && Number(nextHoldings.WISE_USD.amount) < 1)) {
-            nextHoldings.WISE_USD = { amount: wiseUsdAmt };
-          }
-        }
-        if (payloads.coinbase) {
-          Object.entries(payloads.coinbase).forEach(([sym, data]: [string, any]) => {
-            const liveAmt = Number(data.amount) || 0;
-            // Truth-Preserving Merger
-            if (liveAmt > 0 || (nextHoldings[sym] && Number(nextHoldings[sym].amount) < 1)) {
-              nextHoldings[sym] = data;
-            }
-          });
-        }
-
-        const updated = computeUnifiedPortfolioState(
-          nextHoldings,
-          state.activeAddresses,
-          state.oraclePrices
-        );
-
-        return {
-          ...updated,
-          rawHoldings: nextHoldings
-        };
-      });
+    ingestGatewayPayload: (_payloads: any) => {
+      // Legacy worker payloads are not authenticated provider evidence.
+      // Wise/Coinbase balances enter through their signed-in API read paths.
     },
 
     dispatchOptimisticBridge: (bridgeTx) => {
       set((state) => {
         const updatedOptimistic = { ...state.optimisticBridges, [bridgeTx.txHash]: bridgeTx };
-
-        // Optimistically update matching balance row immediately for crisp UI feedback
-        const updatedBalances = { ...state.balances };
-        if (updatedBalances[bridgeTx.symbol]) {
-          const target = { ...updatedBalances[bridgeTx.symbol] };
-          const newAmount = Math.max(0, parseFloat(target.balanceFormatted) - bridgeTx.amount);
-          target.balanceFormatted = newAmount.toFixed(4);
-          target.fiatValue = newAmount * target.priceUsd;
-          updatedBalances[bridgeTx.symbol] = target;
-        }
 
         // Also track in inFlightBridges for pipeline visibility
         const inFlightEntry: InFlightBridgeTx = {
@@ -214,34 +217,15 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
 
         return {
           optimisticBridges: updatedOptimistic,
-          balances: updatedBalances,
           inFlightBridges: [...state.inFlightBridges, inFlightEntry]
         };
       });
     },
 
-    ingestWorkerPayload: (computedState: PortfolioState) => {
-      set((state) => {
-        const finalBalances = { ...computedState.balances };
-
-        // Re-apply unresolved optimistic adjustments cleanly over the top of live incoming server updates
-        for (const [txHash, opt] of Object.entries(state.optimisticBridges)) {
-          if (finalBalances[opt.symbol]) {
-            const target = { ...finalBalances[opt.symbol] };
-            const adjusted = Math.max(0, parseFloat(target.balanceFormatted) - opt.amount);
-            target.balanceFormatted = adjusted.toFixed(4);
-            target.fiatValue = adjusted * target.priceUsd;
-            finalBalances[opt.symbol] = target;
-          }
-        }
-
-        return {
-          ...computedState,
-          balances: finalBalances,
-          isFetchingInBackground: false,
-          isSyncing: false
-        };
-      });
+    ingestWorkerPayload: (_computedState: PortfolioState) => {
+      // Worker-computed snapshots are not authoritative; provider/RPC reads
+      // are the only source allowed to update current asset balances.
+      set({ isFetchingInBackground: false, isSyncing: false });
     },
 
     setActiveAddresses: (addresses) => {
@@ -249,6 +233,7 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
         const newAddresses = {
           connectedWallet: addresses.connectedWallet !== undefined ? addresses.connectedWallet : state.activeAddresses.connectedWallet,
           selectedVault: addresses.selectedVault !== undefined ? addresses.selectedVault : state.activeAddresses.selectedVault,
+          bitcoin: addresses.bitcoin !== undefined ? addresses.bitcoin : state.activeAddresses.bitcoin,
           monitoredAddresses: addresses.monitoredAddresses || state.activeAddresses.monitoredAddresses
         };
 
@@ -296,6 +281,159 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
           oraclePrices: mergedPrices,
           isSyncing: false,
           isFetchingInBackground: false
+        };
+      });
+    },
+
+    syncConnectedWalletBalances: (newHoldings, status, chainId, address, error = null) => {
+      set((state) => {
+        const prefix = `CONNECTED_EVM_${chainId}_`;
+        const addressChanged = Boolean(state.activeAddresses.connectedWallet && state.activeAddresses.connectedWallet.toLowerCase() !== address.toLowerCase());
+        const isTreasuryAddress = Boolean(state.activeAddresses.selectedVault && state.activeAddresses.selectedVault.toLowerCase() === address.toLowerCase());
+        const retained: Record<string, RawAssetHolding> = {};
+        for (const [key, holding] of Object.entries(state.rawHoldings)) {
+          if (key.startsWith('CONNECTED_EVM_') && (addressChanged || key.startsWith(prefix))) {
+            if (status === 'live') continue;
+            retained[key] = { ...holding, stale: true };
+            continue;
+          }
+          retained[key] = holding;
+        }
+        const safeNewHoldings = isTreasuryAddress ? {} : newHoldings;
+        const mergedHoldings = status === 'live'
+          ? { ...retained, ...safeNewHoldings }
+          : retained;
+        const activeAddresses = { ...state.activeAddresses, connectedWallet: address };
+        const updated = computeUnifiedPortfolioState(mergedHoldings, activeAddresses, state.oraclePrices);
+        return {
+          ...updated,
+          rawHoldings: mergedHoldings,
+          activeAddresses,
+          connectedWalletSyncStatus: status,
+          connectedWalletSyncAt: status === 'live' ? Date.now() : state.connectedWalletSyncAt,
+          connectedWalletSyncError: isTreasuryAddress
+            ? 'Connected wallet matches the configured treasury address; duplicate balances are not counted.'
+            : error
+        };
+      });
+    },
+
+    syncBitcoinBalances: (newHoldings, status, address = null, error = null) => {
+      set((state) => {
+        const retained: Record<string, RawAssetHolding> = {};
+        for (const [key, holding] of Object.entries(state.rawHoldings)) {
+          if (!key.startsWith('BITCOIN_')) {
+            retained[key] = holding;
+            continue;
+          }
+          if (status === 'live') continue;
+          retained[key] = { ...holding, stale: true };
+        }
+        const mergedHoldings = status === 'live'
+          ? { ...retained, ...newHoldings }
+          : retained;
+        const updated = computeUnifiedPortfolioState(
+          mergedHoldings,
+          { ...state.activeAddresses, ...(address ? { bitcoin: address } : {}) },
+          state.oraclePrices
+        );
+        return {
+          ...updated,
+          rawHoldings: mergedHoldings,
+          activeAddresses: { ...state.activeAddresses, ...(address ? { bitcoin: address } : {}) },
+          bitcoinSyncStatus: status,
+          bitcoinSyncAt: status === 'live' ? Date.now() : state.bitcoinSyncAt,
+          bitcoinSyncError: error
+        };
+      });
+    },
+
+    syncCoinbaseBalances: (newHoldings, status, error = null) => {
+      set((state) => {
+        const retained: Record<string, RawAssetHolding> = {};
+        for (const [key, holding] of Object.entries(state.rawHoldings)) {
+          if (!key.startsWith('COINBASE_')) {
+            retained[key] = holding;
+            continue;
+          }
+          if (status === 'live') continue;
+          retained[key] = { ...holding, stale: true };
+        }
+        const mergedHoldings = status === 'live'
+          ? { ...retained, ...newHoldings }
+          : retained;
+        const updated = computeUnifiedPortfolioState(
+          mergedHoldings,
+          state.activeAddresses,
+          state.oraclePrices
+        );
+        return {
+          ...updated,
+          rawHoldings: mergedHoldings,
+          coinbaseSyncStatus: status,
+          coinbaseSyncAt: status === 'live' ? Date.now() : state.coinbaseSyncAt,
+          coinbaseSyncError: error
+        };
+      });
+    },
+
+    syncWiseBalances: (newHoldings, status, error = null) => {
+      set((state) => {
+        const retained: Record<string, RawAssetHolding> = {};
+        for (const [key, holding] of Object.entries(state.rawHoldings)) {
+          if (!key.startsWith('WISE_')) {
+            retained[key] = holding;
+            continue;
+          }
+          if (status === 'live') continue;
+          retained[key] = { ...holding, stale: true };
+        }
+        const mergedHoldings = status === 'live'
+          ? { ...retained, ...newHoldings }
+          : retained;
+        const updated = computeUnifiedPortfolioState(
+          mergedHoldings,
+          state.activeAddresses,
+          state.oraclePrices
+        );
+        return {
+          ...updated,
+          rawHoldings: mergedHoldings,
+          wiseSyncStatus: status,
+          wiseSyncAt: status === 'live' ? Date.now() : state.wiseSyncAt,
+          wiseSyncError: error
+        };
+      });
+    },
+
+    syncChainBalances: (newHoldings, successfulChainIds, status, error = null, partialChainIds = []) => {
+      set((state) => {
+        const successful = new Set(successfulChainIds);
+        const partial = new Set(partialChainIds);
+        const retained: Record<string, RawAssetHolding> = {};
+        for (const [key, holding] of Object.entries(state.rawHoldings)) {
+          if (!key.startsWith('CHAIN:')) {
+            retained[key] = holding;
+            continue;
+          }
+          const chainId = Number(key.split(':')[1]);
+          if (successful.has(chainId)) continue;
+          retained[key] = status === 'unavailable' || partial.has(chainId)
+            ? { ...holding, stale: true }
+            : holding;
+        }
+        const mergedHoldings = { ...retained, ...newHoldings };
+        const updated = computeUnifiedPortfolioState(
+          mergedHoldings,
+          state.activeAddresses,
+          state.oraclePrices
+        );
+        return {
+          ...updated,
+          rawHoldings: mergedHoldings,
+          chainSyncStatus: status,
+          chainSyncAt: successfulChainIds.length > 0 || Object.keys(newHoldings).length > 0 ? Date.now() : state.chainSyncAt,
+          chainSyncError: error
         };
       });
     },

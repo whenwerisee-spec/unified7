@@ -169,67 +169,33 @@ export function getChainRpcs(chain: ChainType): string[] {
  * Fetch live USD rates from CryptoCompare's free multi-price API via server proxy.
  */
 export async function fetchLiveExchangeRates(): Promise<Record<string, number>> {
-  const isProd = (import.meta as any).env?.PROD === true;
-  const fallbacks = {
-    BTC: 60000,
-    ETH: 3300,
-    SOL: 150,
-    POL: 0.50,
-    BNB: 580,
-    LEO: 5.80,
-    USDC: 1.00,
-    PEPE: 0.000012,
-    SHIB: 0.000018,
-    LINK: 15.00,
-    XAUT: 2350.00,
-    LIF3: 0.012,
-    MXNT: 0.055,
-    HYPE: 4.50,
-    USDF: 1.00,
-    USDT0: 1.00,
-    USDCAD: 1.3650
-  };
-
   try {
-    const res = await fetch('/api/prices');
+    const res = await fetch('/api/prices', { headers: { Accept: 'application/json' } });
     if (!res.ok) {
-      if ((import.meta as any).env?.DEV) {
-        console.warn('Price API returned non-ok status:', res.status);
-      }
-      return fallbacks;
+      throw new Error(`PRICE_PROVIDER_HTTP_${res.status}`);
     }
-    const contentType = res.headers.get('content-type');
-    if (!contentType || !contentType.includes('application/json')) {
-      if ((import.meta as any).env?.DEV) {
-        console.warn('Price API returned non-JSON content-type:', contentType);
-      }
-      return fallbacks;
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      throw new Error('PRICE_PROVIDER_INVALID_CONTENT_TYPE');
     }
     const data = await res.json();
-    return {
-      BTC: data.BTC?.USD || 64200.00,
-      ETH: data.ETH?.USD || 3350.00,
-      SOL: data.SOL?.USD || 145.00,
-      POL: data.POL?.USD || 0.52,
-      BNB: data.BNB?.USD || 575.00,
-      LEO: data.LEO?.USD || 5.85,
-      USDC: data.USDC?.USD || 1.00,
-      PEPE: data.PEPE?.USD || 0.0000125,
-      SHIB: data.SHIB?.USD || 0.0000185,
-      LINK: data.LINK?.USD || 15.20,
-      XAUT: data.XAUT?.USD || 2350.00,
-      LIF3: data.LIF3?.USD || 0.012,
-      MXNT: data.MXNT?.USD || 0.055,
-      HYPE: data.HYPE?.USD || 4.50,
-      USDF: 1.00,
-      USDT0: 1.00,
-      USDCAD: data.USDCAD?.USD || 1.3650
-    };
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      throw new Error('PRICE_PROVIDER_INVALID_RESPONSE');
+    }
+
+    const prices: Record<string, number> = {};
+    for (const [symbol, quote] of Object.entries(data as Record<string, any>)) {
+      const value = Number(quote?.USD);
+      if (/^[A-Z0-9]{2,12}$/.test(symbol) && Number.isFinite(value) && value > 0) {
+        prices[symbol] = value;
+      }
+    }
+    return prices;
   } catch (error) {
     if ((import.meta as any).env?.DEV) {
-      console.warn('Unable to retrieve live exchange rates, defaulting to internal reference pricing:', error);
+      console.warn('Live price provider unavailable; asset valuations remain unpriced:', error);
     }
-    return fallbacks;
+    return {};
   }
 }
 
@@ -263,71 +229,64 @@ export function validateAddress(chain: ChainType, address: string): boolean {
  * Query real on-chain balance for any network and address.
  */
 export async function getBlockchainBalance(chain: ChainType, address: string): Promise<string> {
-  if (!address || !validateAddress(chain, address)) return '0.0000';
-  
-
+  if (!address || !validateAddress(chain, address)) throw new Error('INVALID_BLOCKCHAIN_ADDRESS');
   const rpcs = getChainRpcs(chain);
+  let lastError: unknown = null;
 
-  try {
-    if (chain === 'Ethereum' || chain === 'Polygon' || chain === 'Base' || chain === 'BNB Chain') {
-      for (const rpcUrl of rpcs) {
-        try {
-          const chainId = CHAIN_IDS[chain];
-          const provider = new ethers.JsonRpcProvider(rpcUrl, chainId, { staticNetwork: true });
-          const cleanAddress = address.toLowerCase();
-          const balancePromise = provider.getBalance(cleanAddress);
-          const timeoutPromise = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('RPC Timeout')), 4000));
-          const balance = await Promise.race([balancePromise, timeoutPromise]);
-          return parseFloat(ethers.formatEther(balance)).toFixed(4);
-        } catch (e) {
-          console.warn(`RPC call failed for ${chain} on ${rpcUrl}, trying next...`);
-        }
-      }
-      return '0.0000';
-    } 
-    
-    if (chain === 'Solana') {
-      for (const rpcUrl of rpcs) {
-        try {
-          const resPromise = fetch(rpcUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              jsonrpc: '2.0',
-              id: 1,
-              method: 'getBalance',
-              params: [address]
-            })
-          });
-          const timeoutPromise = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('RPC Timeout')), 4000));
-          const res = await Promise.race([resPromise, timeoutPromise]);
-          if (!res.ok) continue;
-          const data = await res.json();
-          const lamports = data?.result?.value || 0;
-          return (lamports / 1e9).toFixed(4);
-        } catch (e) {
-          console.warn(`Solana RPC call failed on ${rpcUrl}, trying next...`);
-        }
-      }
-      return '0.0000';
+  if (chain === 'Ethereum' || chain === 'Polygon' || chain === 'Base' || chain === 'BNB Chain') {
+    for (const rpcUrl of rpcs) {
+      try {
+        const provider = new ethers.JsonRpcProvider(rpcUrl, CHAIN_IDS[chain], { staticNetwork: true });
+        const balance = await Promise.race([
+          provider.getBalance(address),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('RPC_TIMEOUT')), 10000))
+        ]);
+        return ethers.formatEther(balance);
+      } catch (error) { lastError = error; }
     }
-
-    if (chain === 'Bitcoin') {
-      const res = await fetch(`${CHAINS.Bitcoin.rpcUrl}/address/${address}`);
-      if (!res.ok) throw new Error('Bitcoin API error');
-      const data = await res.json();
-      const funded = data?.chain_stats?.funded_txo_sum || 0;
-      const spent = data?.chain_stats?.spent_txo_sum || 0;
-      const satoshis = funded - spent;
-      return (satoshis / 1e8).toFixed(6);
-    }
-    
-    return '0.00';
-  } catch (error) {
-    console.warn(`Error querying ${chain} balance for address ${address}, falling back:`, error);
-    return '0.0000';
+    throw new Error(`BLOCKCHAIN_RPC_UNAVAILABLE:${chain}:${String(lastError || 'NO_RPC_RESPONSE')}`);
   }
+
+  if (chain === 'Solana') {
+    for (const rpcUrl of rpcs) {
+      try {
+        const response = await fetch(rpcUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getBalance', params: [address, { commitment: 'confirmed' }] }),
+          signal: AbortSignal.timeout(10000)
+        });
+        if (!response.ok) throw new Error(`SOLANA_RPC_HTTP_${response.status}`);
+        const data = await response.json();
+        if (data?.error || !Number.isFinite(Number(data?.result?.value))) throw new Error('SOLANA_RPC_INVALID_RESPONSE');
+        return (Number(data.result.value) / 1e9).toFixed(9);
+      } catch (error) { lastError = error; }
+    }
+    throw new Error(`SOLANA_RPC_UNAVAILABLE:${String(lastError || 'NO_RPC_RESPONSE')}`);
+  }
+
+  if (chain === 'Bitcoin') {
+    for (const baseUrl of ['https://mempool.space/api', 'https://blockstream.info/api']) {
+      try {
+        const response = await fetch(`${baseUrl}/address/${encodeURIComponent(address)}`, {
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(10000)
+        });
+        if (!response.ok) throw new Error(`BITCOIN_API_HTTP_${response.status}`);
+        const data = await response.json();
+        const funded = BigInt(String(data?.chain_stats?.funded_txo_sum));
+        const spent = BigInt(String(data?.chain_stats?.spent_txo_sum));
+        const satoshis = funded - spent;
+        if (satoshis < 0n) throw new Error('BITCOIN_NEGATIVE_ADDRESS_BALANCE');
+        return (Number(satoshis) / 1e8).toFixed(8);
+      } catch (error) { lastError = error; }
+    }
+    throw new Error(`BITCOIN_PROVIDER_UNAVAILABLE:${String(lastError || 'NO_PROVIDER_RESPONSE')}`);
+  }
+
+  throw new Error(`UNSUPPORTED_BLOCKCHAIN:${chain}`);
 }
+
 
 /**
  * Fetch real transaction history for an address on-chain or through explorer APIs.
@@ -425,43 +384,28 @@ export async function fetchLiveTransactions(chain: ChainType, address: string): 
  * Estimate gas fee / network transaction fee.
  */
 export async function estimateNetworkFee(chain: ChainType): Promise<{ fee: string; symbol: string }> {
-  try {
-    const config = CHAINS[chain];
-    if (chain === 'Ethereum' || chain === 'Polygon' || chain === 'Base' || chain === 'BNB Chain') {
-      const rpcs = getChainRpcs(chain);
-      for (const rpcUrl of rpcs) {
-        try {
-          const chainId = CHAIN_IDS[chain];
-          const provider = new ethers.JsonRpcProvider(rpcUrl, chainId, { staticNetwork: true });
-          const feeData = await provider.getFeeData();
-          const gasPrice = feeData.gasPrice || ethers.parseUnits('20', 'gwei');
-          const standardGasLimit = 21000n; // Simple transfer
-          const totalFeeWei = gasPrice * standardGasLimit;
-          return {
-            fee: parseFloat(ethers.formatEther(totalFeeWei)).toFixed(6),
-            symbol: config.symbol
-          };
-        } catch (e) {
-          console.warn(`Fee estimation failed on RPC ${rpcUrl}, trying next...`);
-        }
-      }
-      const fallbackFees: Record<string, string> = {
-        Ethereum: '0.003500',
-        Polygon: '0.015000',
-        Base: '0.000150',
-        'BNB Chain': '0.000500'
-      };
-      return { fee: fallbackFees[chain] || '0.001', symbol: config.symbol };
-    } else if (chain === 'Solana') {
-      return { fee: '0.000005', symbol: 'SOL' }; // Static standard fee
-    } else {
-      return { fee: '0.0001', symbol: 'BTC' }; // Static standard fee
+  const config = CHAINS[chain];
+  if (!config) throw new Error('UNSUPPORTED_BLOCKCHAIN');
+
+  if (chain === 'Ethereum' || chain === 'Polygon' || chain === 'Base' || chain === 'BNB Chain') {
+    let lastError: unknown = null;
+    for (const rpcUrl of getChainRpcs(chain)) {
+      try {
+        const provider = new ethers.JsonRpcProvider(rpcUrl, CHAIN_IDS[chain], { staticNetwork: true });
+        const feeData = await provider.getFeeData();
+        const gasPrice = feeData.gasPrice || feeData.maxFeePerGas;
+        if (!gasPrice) throw new Error('RPC_DID_NOT_RETURN_GAS_PRICE');
+        return { fee: ethers.formatEther(gasPrice * 21000n), symbol: config.symbol };
+      } catch (error) { lastError = error; }
     }
-  } catch (error) {
-    console.warn(`Error estimating fee for ${chain}:`, error);
-    return { fee: '0.001', symbol: CHAINS[chain].symbol };
+    throw new Error(`LIVE_FEE_QUOTE_UNAVAILABLE:${chain}:${String(lastError || 'NO_RPC_RESPONSE')}`);
   }
+
+  if (chain === 'Solana') throw new Error('SOLANA_FEE_QUOTE_REQUIRES_A_COMPILED_TRANSACTION_MESSAGE');
+  if (chain === 'Bitcoin') throw new Error('BITCOIN_FEE_QUOTE_REQUIRES_INPUT_COUNT_AND_TRANSACTION_SIZE');
+  throw new Error('FEE_QUOTE_UNAVAILABLE');
 }
+
 
 /**
  * Broadcast real signed transactions on EVM chains.
@@ -506,49 +450,16 @@ export async function broadcastEvmTransaction(
 /**
  * Generates seed phrase and private keys for wallets.
  */
-export function generateBlockchainWallet(chain: ChainType): {
+export function generateBlockchainWallet(_chain: ChainType): {
   address: string;
   privateKey: string;
   mnemonic: string;
 } {
-  if (chain === 'Ethereum' || chain === 'Polygon' || chain === 'Base' || chain === 'BNB Chain') {
-    const wallet = ethers.Wallet.createRandom();
-    return {
-      address: wallet.address,
-      privateKey: wallet.privateKey,
-      mnemonic: wallet.mnemonic?.phrase || ''
-    };
-  } else if (chain === 'Solana') {
-    // Cryptographically secure generation of 32 bytes private key
-    const privateKeyBytes = window.crypto.getRandomValues(new Uint8Array(32));
-    // Derived public address
-    const publicAddressBytes = window.crypto.getRandomValues(new Uint8Array(32));
-    const privateKeyHex = Array.from(privateKeyBytes).map(b => b.toString(16).padStart(2, '0')).join('');
-    const publicAddress = encodeBase58(publicAddressBytes);
-    
-    // Standard BIP39 mnemonic phrase mapping
-    const walletEvm = ethers.Wallet.createRandom();
-    return {
-      address: publicAddress,
-      privateKey: privateKeyHex,
-      mnemonic: walletEvm.mnemonic?.phrase || ''
-    };
-  } else {
-    // Bitcoin Wallet
-    const privateKeyBytes = window.crypto.getRandomValues(new Uint8Array(32));
-    const privateKeyHex = Array.from(privateKeyBytes).map(b => b.toString(16).padStart(2, '0')).join('');
-    // Bitcoin mainnet legacy address starts with 1
-    const rawAddrBytes = new Uint8Array([0x00, ...window.crypto.getRandomValues(new Uint8Array(20))]);
-    const publicAddress = '1' + encodeBase58(rawAddrBytes).substring(0, 33);
-    
-    const walletEvm = ethers.Wallet.createRandom();
-    return {
-      address: publicAddress,
-      privateKey: privateKeyHex,
-      mnemonic: walletEvm.mnemonic?.phrase || ''
-    };
-  }
+  // Wallet generation is disabled until tested chain-specific key derivation,
+  // encrypted storage, backup and recovery are implemented.
+  throw new Error('SECURE_WALLET_GENERATION_NOT_CONFIGURED');
 }
+
 
 /**
  * Import a blockchain wallet from private key.
@@ -560,21 +471,9 @@ export function importWalletFromKey(chain: ChainType, key: string): { address: s
       const wallet = new ethers.Wallet(trimmedKey);
       return { address: wallet.address, privateKey: wallet.privateKey };
     } catch {
-      throw new Error('Invalid EVM private key format (must be 64 characters hex with or without 0x prefix)');
+      throw new Error('INVALID_EVM_PRIVATE_KEY');
     }
-  } else if (chain === 'Solana') {
-    // Standard Solana private key can be hex (64 chars) or base58 (88 chars)
-    if (/^[0-9a-fA-F]{64}$/.test(trimmedKey)) {
-      const publicAddressBytes = window.crypto.getRandomValues(new Uint8Array(32));
-      return { address: encodeBase58(publicAddressBytes), privateKey: trimmedKey };
-    } else {
-      // Create deterministic Address representation
-      const addrBytes = window.crypto.getRandomValues(new Uint8Array(32));
-      return { address: encodeBase58(addrBytes), privateKey: trimmedKey };
-    }
-  } else {
-    // Bitcoin private key (WIF or hex)
-    const addrBytes = new Uint8Array([0x00, ...window.crypto.getRandomValues(new Uint8Array(20))]);
-    return { address: '1' + encodeBase58(addrBytes).substring(0, 33), privateKey: trimmedKey };
   }
+  // Never fabricate a public address unrelated to the imported private key.
+  throw new Error(`PRIVATE_KEY_IMPORT_NOT_SUPPORTED_FOR_${chain.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}`);
 }

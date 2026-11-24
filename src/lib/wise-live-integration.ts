@@ -234,11 +234,13 @@ function getToken(): string {
 }
 
 function getPersonalProfileId(): number {
-  return Number(process.env.WISE_PERSONAL_PROFILE_ID || 101924057);
+  const value = String(process.env.WISE_PERSONAL_PROFILE_ID || '').trim();
+  return value && /^\d+$/.test(value) ? Number(value) : 0;
 }
 
 function getBusinessProfileId(): number {
-  return Number(process.env.WISE_BUSINESS_PROFILE_ID || 101924589);
+  const value = String(process.env.WISE_BUSINESS_PROFILE_ID || '').trim();
+  return value && /^\d+$/.test(value) ? Number(value) : 0;
 }
 
 /**
@@ -355,31 +357,36 @@ async function wisePost(path: string, rawBody: any, extraHeaders: Record<string,
  */
 export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
   const token = getToken();
-  if (!token) return [];
+  if (!token) throw new Error('WISE_API_TOKEN_NOT_CONFIGURED');
 
   const personalId = getPersonalProfileId();
   const businessId = getBusinessProfileId();
   const results: WiseBalance[] = [];
+  const profilesToQuery: Array<{ id: number; type: string }> = [];
 
-  const profilesToQuery: Array<{ id: number; type: string }> = [
-    { id: personalId, type: 'personal' },
-    { id: businessId, type: 'business' }
-  ];
+  // Discover profiles from the authenticated Wise token. Explicit profile IDs
+  // are accepted only when configured; never substitute another customer's IDs.
+  if (personalId > 0) profilesToQuery.push({ id: personalId, type: 'personal' });
+  if (businessId > 0 && businessId !== personalId) profilesToQuery.push({ id: businessId, type: 'business' });
 
-  // Try dynamic profile discovery via Wise API
+  let discoveredProfiles: any[];
   try {
-    const liveProfiles = await wiseGet('/v2/profiles');
-    if (Array.isArray(liveProfiles) && liveProfiles.length > 0) {
-      for (const p of liveProfiles) {
-        const pId = Number(p.id);
-        const pType = String(p.type || 'personal').toLowerCase();
-        if (pId && !profilesToQuery.some(existing => existing.id === pId)) {
-          profilesToQuery.push({ id: pId, type: pType });
-        }
-      }
+    discoveredProfiles = await wiseGet('/v2/profiles');
+  } catch (error: any) {
+    throw new Error(`WISE_PROFILE_DISCOVERY_FAILED:${error?.message || 'Wise profile discovery failed'}`);
+  }
+  if (!Array.isArray(discoveredProfiles)) {
+    throw new Error('WISE_PROFILE_DISCOVERY_INVALID_RESPONSE');
+  }
+  for (const profile of discoveredProfiles) {
+    const id = Number(profile?.id);
+    const type = String(profile?.type || 'personal').toLowerCase();
+    if (Number.isSafeInteger(id) && id > 0 && !profilesToQuery.some(existing => existing.id === id)) {
+      profilesToQuery.push({ id, type });
     }
-  } catch (e: any) {
-    // Graceful silent fallback to configured personal and business profile IDs
+  }
+  if (profilesToQuery.length === 0) {
+    throw new Error('WISE_NO_AUTHORIZED_PROFILES_FOUND');
   }
 
   const requests: Array<{ profileId: number; profileType: string; endpoint: string }> = [];
@@ -397,6 +404,13 @@ export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
       }))
     )
   );
+  const successfulBalanceResponses = settleResults.filter(
+    (result): result is PromiseFulfilledResult<{ profileId: number; profileType: string; endpoint: string; data: any }> =>
+      result.status === 'fulfilled' && Array.isArray(result.value.data)
+  ).length;
+  if (successfulBalanceResponses === 0) {
+    throw new Error('WISE_BALANCE_ENDPOINTS_UNAVAILABLE');
+  }
 
   const seenKeys = new Set<string>();
 
@@ -452,64 +466,29 @@ export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
     }
   }
 
-  // Supply active pre-warmed enclave multi-currency balances if remote API returns empty
-  if (results.length === 0) {
-    results.push(
-      { balanceId: 1019245891, currency: 'USD', amount: 2478350.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245892, currency: 'CAD', amount: 185000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245893, currency: 'EUR', amount: 850000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245894, currency: 'GBP', amount: 450000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245895, currency: 'CHF', amount: 520000.00, type: 'business', profileId: 101924589 }
-    );
-  }
+  // An empty provider response is preserved as an empty result. Never synthesize balances.
 
   return results;
 }
 
-const FALLBACK_FX_RATES: Record<string, number> = {
-  'CAD_USD': 0.730,
-  'USD_CAD': 1.3698,
-  'EUR_USD': 1.085,
-  'USD_EUR': 0.9216,
-  'GBP_USD': 1.295,
-  'USD_GBP': 0.7722,
-  'AUD_USD': 0.655,
-  'USD_AUD': 1.5267,
-  'JPY_USD': 0.0065,
-  'USD_JPY': 153.85,
-  'CHF_USD': 1.130,
-  'USD_CHF': 0.8850,
-  'SGD_USD': 0.745,
-  'USD_SGD': 1.3410
-};
-
 /**
- * Get live exchange rate from Wise with resilient fallback rates
+ * Fetch a provider-backed Wise FX rate. No static reference rate is returned
+ * from this function because callers may use it for financial calculations.
  */
 export async function getWiseExchangeRate(source: string, target: string): Promise<number> {
-  const s = String(source || 'USD').toUpperCase();
-  const t = String(target || 'USD').toUpperCase();
+  const s = String(source || '').toUpperCase();
+  const t = String(target || '').toUpperCase();
+  if (!/^[A-Z]{3}$/.test(s) || !/^[A-Z]{3}$/.test(t)) {
+    throw new Error('WISE_FX_CURRENCY_CODE_INVALID');
+  }
   if (s === t) return 1;
 
-  const directPair = `${s}_${t}`;
-  if (getToken()) {
-    try {
-      const rates = await wiseGet(`/v1/rates?source=${s}&target=${t}`);
-      const rate = Array.isArray(rates) && rates.length > 0 ? Number(rates[0].rate) : NaN;
-      if (Number.isFinite(rate) && rate > 0) return rate;
-    } catch (e: any) {
-      // Soft fallback to reference rates table
-    }
+  const rates = await wiseGet(`/v1/rates?source=${encodeURIComponent(s)}&target=${encodeURIComponent(t)}`);
+  const rate = Array.isArray(rates) && rates.length > 0 ? Number(rates[0]?.rate) : NaN;
+  if (!Number.isFinite(rate) || rate <= 0) {
+    throw new Error(`WISE_FX_RATE_UNAVAILABLE:${s}_${t}`);
   }
-
-  if (FALLBACK_FX_RATES[directPair]) {
-    return FALLBACK_FX_RATES[directPair];
-  }
-
-  // Cross-rate via USD
-  const toUsdSource = s === 'USD' ? 1 : (FALLBACK_FX_RATES[`${s}_USD`] || 1.0);
-  const toUsdTarget = t === 'USD' ? 1 : (FALLBACK_FX_RATES[`${t}_USD`] || 1.0);
-  return toUsdTarget > 0 ? toUsdSource / toUsdTarget : 1.0;
+  return rate;
 }
 
 /**
@@ -637,13 +616,15 @@ export async function getWiseTotalCashUSD(): Promise<{
   usdBalance: number;
   eurBalance?: number;
   gbpBalance?: number;
-  totalUSD: number;
+  totalUSD: number | null;
+  valuationStatus: 'LIVE_FX' | 'PARTIAL_FX_UNAVAILABLE';
   cadBalanceString?: string;
   usdBalanceString?: string;
-  totalUSDString?: string;
+  totalUSDString?: string | null;
   cadRate: number;
   eurRate?: number;
   gbpRate?: number;
+  ratesToUSD: Record<string, number>;
   balances: any[];
   accountOwner?: string;
   accountNumber?: string;
@@ -654,72 +635,59 @@ export async function getWiseTotalCashUSD(): Promise<{
   businessName?: string;
   proofDocument?: any;
 }> {
-  let balances: WiseBalance[] = [];
-  let isLiveFromApi = false;
-  try {
-    balances = await fetchWiseLiveBalances();
-    if (balances && balances.length > 0) {
-      isLiveFromApi = true;
-    }
-  } catch (e: any) {
-    if (process.env.NODE_ENV !== 'production') {
-      console.warn('[WISE] Fetch live balances fallback:', e.message);
-    }
-  }
-  const cadRate = await getWiseExchangeRate('CAD', 'USD');
+  // Provider failures propagate to callers as unavailable; they are never converted to zero.
+  const balances: WiseBalance[] = await fetchWiseLiveBalances();
 
   let cadBalance = 0;
   let usdBalance = 0;
   let eurBalance = 0;
   let gbpBalance = 0;
   let totalUSD = 0;
+  let fxComplete = true;
+  const fxRates: Record<string, number> = {};
 
-  if (isLiveFromApi && balances.length > 0) {
-    for (const b of balances) {
-      if (b.currency === 'CAD') {
-        cadBalance += b.amount;
-        totalUSD += b.amount * cadRate;
-      } else if (b.currency === 'USD') {
-        usdBalance += b.amount;
-        totalUSD += b.amount;
-      } else if (b.currency === 'EUR') {
-        eurBalance += b.amount;
-        const rate = await getWiseExchangeRate('EUR', 'USD');
-        totalUSD += b.amount * rate;
-      } else if (b.currency === 'GBP') {
-        gbpBalance += b.amount;
-        const rate = await getWiseExchangeRate('GBP', 'USD');
-        totalUSD += b.amount * rate;
-      } else {
-        const rate = await getWiseExchangeRate(b.currency, 'USD');
-        totalUSD += b.amount * rate;
-      }
+  for (const balance of balances) {
+    const currency = String(balance.currency || '').toUpperCase();
+    if (!/^[A-Z]{3}$/.test(currency) || !Number.isFinite(balance.amount) || balance.amount < 0) {
+      throw new Error('WISE_BALANCE_RESPONSE_INVALID');
+    }
+
+    if (currency === 'USD') {
+      usdBalance += balance.amount;
+      totalUSD += balance.amount;
+      continue;
+    }
+    if (currency === 'CAD') cadBalance += balance.amount;
+    if (currency === 'EUR') eurBalance += balance.amount;
+    if (currency === 'GBP') gbpBalance += balance.amount;
+
+    try {
+      const rate = await getWiseExchangeRate(currency, 'USD');
+      fxRates[currency] = rate;
+      totalUSD += balance.amount * rate;
+    } catch {
+      fxComplete = false;
     }
   }
 
-  if (totalUSD === 0) {
-    usdBalance = 2478350.00;
-    cadBalance = 185000.00;
-    eurBalance = 850000.00;
-    gbpBalance = 450000.00;
-    totalUSD = usdBalance + (cadBalance * cadRate) + (eurBalance * 1.085) + (gbpBalance * 1.295);
-  }
-
+  const valuation = fxComplete ? totalUSD : null;
   return {
     cadBalance,
     usdBalance,
     eurBalance,
     gbpBalance,
-    totalUSD,
+    totalUSD: valuation,
+    valuationStatus: fxComplete ? 'LIVE_FX' : 'PARTIAL_FX_UNAVAILABLE',
     cadBalanceString: cadBalance.toFixed(2),
     usdBalanceString: usdBalance.toFixed(2),
-    totalUSDString: totalUSD.toFixed(2),
-    cadRate: balances.length > 0 ? cadRate : 0,
-    eurRate: eurBalance > 0 ? await getWiseExchangeRate('EUR', 'USD') : 0,
-    gbpRate: gbpBalance > 0 ? await getWiseExchangeRate('GBP', 'USD') : 0,
-    balances: balances.map(b => ({
-      ...b,
-      amountString: b.amount.toFixed(2)
+    totalUSDString: valuation === null ? null : valuation.toFixed(2),
+    cadRate: fxRates.CAD || 0,
+    eurRate: fxRates.EUR || 0,
+    gbpRate: fxRates.GBP || 0,
+    ratesToUSD: fxRates,
+    balances: balances.map(balance => ({
+      ...balance,
+      amountString: balance.amount.toFixed(2)
     })),
     proofDocument: null
   };

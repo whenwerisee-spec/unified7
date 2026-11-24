@@ -123,79 +123,30 @@ const SUPPORTED_NETWORKS: NetworkConfig[] = [
 ];
 
 const COMMON_ERC20_TOKENS = [
-  { symbol: 'USDC', name: 'USD Coin', address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', decimals: 6, estimatedPrice: 1.0 },
-  { symbol: 'USDF', name: 'Falcon USD', address: '0x32F7159c940E20D5aD0C92233f001716962A562B', decimals: 18, estimatedPrice: 1.0 },
-  { symbol: 'XAUT', name: 'Tether Gold', address: '0x68749665e9333944b33c378e9060000000000000', decimals: 6, estimatedPrice: 2350.0 },
-  { symbol: 'USDT', name: 'Tether USD', address: '0xdAC17F958D2ee523a2206206994597C13D831ec7', decimals: 6, estimatedPrice: 1.0 },
-  { symbol: 'DAI', name: 'Dai Stablecoin', address: '0x6B175474E89094C44Da98b954EedeAC495271d0F', decimals: 18, estimatedPrice: 1.0 },
-  { symbol: 'LINK', name: 'Chainlink', address: '0x514910771AF9Ca656af840dff83E8264EcF986CA', decimals: 18, estimatedPrice: 15.2 },
-  { symbol: 'PEPE', name: 'Pepe', address: '0x6982508145454Ce325dDbE47a25d4ec3d2311933', decimals: 18, estimatedPrice: 0.0000125 },
-  { symbol: 'SHIB', name: 'Shiba Inu', address: '0x95aD61b0a150d79219dCF64E1E6Cc01f0B64C4cE', decimals: 18, estimatedPrice: 0.0000185 },
-  { symbol: 'POL', name: 'Polygon', address: '0x455e53CBB86018Ac2B8092FdCd39d8444aFFCafE', decimals: 18, estimatedPrice: 0.52 },
-  { symbol: 'UNI', name: 'Uniswap', address: '0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984', decimals: 18, estimatedPrice: 8.4 },
-  { symbol: 'WBTC', name: 'Wrapped BTC', address: '0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599', decimals: 8, estimatedPrice: 98450.0 },
-  { symbol: 'MANA', name: 'Decentraland', address: '0x0f5d2fb29fb7d3cfee444a200298f468908cc942', decimals: 18, estimatedPrice: 0.067 },
-  { symbol: 'RPL', name: 'Rocket Pool Protocol', address: '0xd33526068d116ce69f19a9ee46f0bd304f21a51f', decimals: 18, estimatedPrice: 1.52 },
-  { symbol: 'MXC', name: 'MXC Token', address: '0x5ca381bbfb58f0092df149bd3d243b08b9a8386e', decimals: 18, estimatedPrice: 0.001 },
-  { symbol: 'AAVE', name: 'Aave', address: '0x7Fc66500c84A76Ad7e9c93437bFc5Ac33E2DDaE9', decimals: 18, estimatedPrice: 110.5 },
-  { symbol: 'MKR', name: 'Maker', address: '0x9f8F72aA9304c8B593d555F12eF6589cC3A579A2', decimals: 18, estimatedPrice: 2150.0 },
-  { symbol: 'CRV', name: 'Curve DAO Token', address: '0xD533a949740Bb3306d119CC777fa900bA034cd52', decimals: 18, estimatedPrice: 0.32 },
-  { symbol: 'LDO', name: 'Lido DAO', address: '0x5A98FcBEA516Cf06857215779Fd812CA3beF1B32', decimals: 18, estimatedPrice: 1.25 },
-  { symbol: 'BONK', name: 'Bonk', address: '0x0000000000000000000000000000000000000000', decimals: 5, estimatedPrice: 0.000022 },
-  { symbol: 'FLOKI', name: 'Floki', address: '0xcf0C122c6b955209Ee307f1682569C0b63D7f60A', decimals: 9, estimatedPrice: 0.00016 },
-  { symbol: 'TIA', name: 'Celestia', address: '0x0000000000000000000000000000000000000000', decimals: 18, estimatedPrice: 5.80 },
-  { symbol: 'GRT', name: 'The Graph', address: '0xc944E90C64B2c07662A292be6244BDf05Cda44a7', decimals: 18, estimatedPrice: 0.14 },
-  { symbol: 'FET', name: 'Fetch.ai', address: '0xaea46A60368A7bD060eec7DF8CBa43b7EF41Ad85', decimals: 18, estimatedPrice: 1.15 }
+  { chainId: 1, symbol: 'USDC', name: 'USD Coin', address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', decimals: 6, estimatedPrice: 1.0 },
+  { chainId: 1, symbol: 'USDT', name: 'Tether USD', address: '0xdAC17F958D2ee523a2206206994597C13D831ec7', decimals: 6, estimatedPrice: 1.0 },
+  { chainId: 1, symbol: 'DAI', name: 'Dai Stablecoin', address: '0x6B175474E89094C44Da98b954EedeAC495271d0F', decimals: 18, estimatedPrice: 1.0 },
+  { chainId: 1, symbol: 'LINK', name: 'Chainlink', address: '0x514910771AF9Ca656af840dff83E8264EcF986CA', decimals: 18, estimatedPrice: 15.2 },
+  { chainId: 1, symbol: 'PEPE', name: 'Pepe', address: '0x6982508145454Ce325dDbE47a25d4ec3d2311933', decimals: 18, estimatedPrice: 0.0000125 },
+  { chainId: 1, symbol: 'SHIB', name: 'Shiba Inu', address: '0x95aD61b0a150d79219dCF64E1E6Cc01f0B64C4cE', decimals: 18, estimatedPrice: 0.0000185 },
+  { chainId: 1, symbol: 'POL', name: 'Polygon', address: '0x455e53CBB86018Ac2B8092FdCd39d8444aFFCafE', decimals: 18, estimatedPrice: 0.52 },
+  { chainId: 1, symbol: 'UNI', name: 'Uniswap', address: '0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984', decimals: 18, estimatedPrice: 8.4 },
+  { chainId: 1, symbol: 'WBTC', name: 'Wrapped BTC', address: '0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599', decimals: 8, estimatedPrice: 98450.0 },
+  { chainId: 1, symbol: 'MANA', name: 'Decentraland', address: '0x0f5d2fb29fb7d3cfee444a200298f468908cc942', decimals: 18, estimatedPrice: 0.067 },
+  { chainId: 1, symbol: 'RPL', name: 'Rocket Pool Protocol', address: '0xd33526068d116ce69f19a9ee46f0bd304f21a51f', decimals: 18, estimatedPrice: 1.52 },
+  { chainId: 1, symbol: 'MXC', name: 'MXC Token', address: '0x5ca381bbfb58f0092df149bd3d243b08b9a8386e', decimals: 18, estimatedPrice: 0.001 },
+  { chainId: 1, symbol: 'AAVE', name: 'Aave', address: '0x7Fc66500c84A76Ad7e9c93437bFc5Ac33E2DDaE9', decimals: 18, estimatedPrice: 110.5 },
+  { chainId: 1, symbol: 'MKR', name: 'Maker', address: '0x9f8F72aA9304c8B593d555F12eF6589cC3A579A2', decimals: 18, estimatedPrice: 2150.0 },
+  { chainId: 1, symbol: 'CRV', name: 'Curve DAO Token', address: '0xD533a949740Bb3306d119CC777fa900bA034cd52', decimals: 18, estimatedPrice: 0.32 },
+  { chainId: 1, symbol: 'LDO', name: 'Lido DAO', address: '0x5A98FcBEA516Cf06857215779Fd812CA3beF1B32', decimals: 18, estimatedPrice: 1.25 },
+  { chainId: 1, symbol: 'FLOKI', name: 'Floki', address: '0xcf0C122c6b955209Ee307f1682569C0b63D7f60A', decimals: 9, estimatedPrice: 0.00016 },
+  { chainId: 1, symbol: 'GRT', name: 'The Graph', address: '0xc944E90C64B2c07662A292be6244BDf05Cda44a7', decimals: 18, estimatedPrice: 0.14 },
+  { chainId: 1, symbol: 'FET', name: 'Fetch.ai', address: '0xaea46A60368A7bD060eec7DF8CBa43b7EF41Ad85', decimals: 18, estimatedPrice: 1.15 }
 ];
 
-const POPULAR_TOKEN_PRICES: Record<string, number> = {
-  ETH: 3350,
-  WETH: 3350,
-  BTC: 98450,
-  WBTC: 98450,
-  USDC: 1.0,
-  USDF: 1.0,
-  XAUT: 2350.0,
-  USDT: 1.0,
-  DAI: 1.0,
-  LINK: 15.2,
-  PEPE: 0.0000125,
-  SHIB: 0.0000185,
-  POL: 0.52,
-  MATIC: 0.52,
-  UNI: 8.4,
-  MANA: 0.067,
-  RPL: 1.52,
-  MXC: 0.001,
-  AAVE: 110.5,
-  SOL: 148.0,
-  BNB: 580.0,
-  AVAX: 26.5,
-  DOGE: 0.125,
-  ADA: 0.38,
-  DOT: 4.85,
-  NEAR: 4.90,
-  ARB: 0.58,
-  OP: 1.42,
-  LDO: 1.25,
-  ATOM: 4.60,
-  CRV: 0.32,
-  SNX: 1.45,
-  MKR: 2150.0,
-  TIA: 5.80,
-  GRT: 0.14,
-  FET: 1.15,
-  RENDER: 5.20,
-  FLOKI: 0.00016,
-  BONK: 0.000022
-};
+const POPULAR_TOKEN_PRICES: Record<string, number> = {};
 
-function resolveTokenPrice(symbol: string, rawRate?: number): number {
-  if (typeof rawRate === 'number' && rawRate > 0) return rawRate;
-  const sym = (symbol || '').toUpperCase().trim();
-  if (POPULAR_TOKEN_PRICES[sym]) return POPULAR_TOKEN_PRICES[sym];
-  const common = COMMON_ERC20_TOKENS.find(c => c.symbol.toUpperCase() === sym);
-  if (common && common.estimatedPrice > 0) return common.estimatedPrice;
+function resolveTokenPrice(_symbol: string, _rawRate?: number): number {
   return 0;
 }
 
@@ -212,7 +163,7 @@ export interface BlockchainWalletComponentProps {
   rpcUrl?: string;
   onTransactionSuccess?: (txHash: string) => void;
   onRecordTransaction?: (tx: any) => void;
-  onSyncBalances?: (balances: TokenBalance[], ethBalance: string) => void;
+  onSyncBalances?: (balances: TokenBalance[], nativeBalance: string, network: NetworkConfig, walletAddress: string) => void;
   onAddTransaction?: (type: 'SEND' | 'RECEIVE' | 'BUY' | 'SELL' | 'CONVERT', symbol: string, amount: number, fiatAmount: number, details: string) => void;
   onAddressChange?: (address: string) => void;
   className?: string;
@@ -239,16 +190,8 @@ export default function BlockchainWalletComponent({
   const [activeRpc, setActiveRpc] = useState<string>(selectedNetwork.rpcUrl);
 
   // Private Key state (for direct client-side signing option)
-  const [clientPrivateKey, setClientPrivateKey] = useState<string>(() => {
-    const existing = initialPrivateKey || localStorage.getItem('web3_active_private_key');
-    if (existing) return existing;
-    if ((import.meta as any).env?.DEV) {
-      const defaultMasterKey = '0xac15878b17e6cad8e6f8531bc6e6b8c9d09a250320a137d047395efd581f422e';
-      localStorage.setItem('web3_active_private_key', defaultMasterKey);
-      return defaultMasterKey;
-    }
-    return '';
-  });
+  // Private-key material is deliberately not loaded from props or browser storage.
+  const [clientPrivateKey, setClientPrivateKey] = useState<string>('');
   const [showPrivateKeyInput, setShowPrivateKeyInput] = useState<boolean>(false);
   const [isKeyRevealed, setIsKeyRevealed] = useState<boolean>(false);
   const [copiedKey, setCopiedKey] = useState<boolean>(false);
@@ -267,6 +210,7 @@ export default function BlockchainWalletComponent({
   const [ethUsdValue, setEthUsdValue] = useState<number>(0);
   const [tokenBalances, setTokenBalances] = useState<TokenBalance[]>([]);
   const [totalPortfolioUsd, setTotalPortfolioUsd] = useState<number>(0);
+  const [valuationStatus, setValuationStatus] = useState<'unavailable' | 'partial' | 'complete'>('unavailable');
   const [discoveredCount, setDiscoveredCount] = useState<number>(0);
 
   // Custom Imported Tokens
@@ -313,7 +257,8 @@ export default function BlockchainWalletComponent({
   const [swapError, setSwapError] = useState<string | null>(null);
 
   // ETH Price Reference
-  const [ethPriceUsd, setEthPriceUsd] = useState<number>(3350);
+  const [ethPriceUsd, setEthPriceUsd] = useState<number>(0);
+  const [liveTokenPrices, setLiveTokenPrices] = useState<Record<string, number>>({});
 
   // Automatic Network Alignment: Update active network when pay/swap token changes
   useEffect(() => {
@@ -355,11 +300,9 @@ export default function BlockchainWalletComponent({
 
   // Helper to get unit price of any token
   const getTokenUnitPrice = useCallback((symbol: string): number => {
-    if (symbol === 'ETH') return ethPriceUsd;
-    const existing = tokenBalances.find((t) => t.symbol.toUpperCase() === symbol.toUpperCase());
-    if (existing && existing.unitPriceUsd > 0) return existing.unitPriceUsd;
-    return resolveTokenPrice(symbol);
-  }, [ethPriceUsd, tokenBalances]);
+    const key = String(symbol || '').toUpperCase();
+    return Number(liveTokenPrices[key] || 0);
+  }, [liveTokenPrices]);
 
   // Network Switch Handler
   const handleSwitchNetwork = (network: NetworkConfig) => {
@@ -372,7 +315,7 @@ export default function BlockchainWalletComponent({
     if (typeof window === 'undefined') return;
     const win = window as any;
     if (!win.ethereum) {
-      alert('No Web3 browser wallet detected. Please install MetaMask, Coinbase Wallet, or Rabby, or use your direct private key below.');
+      alert('No injected Web3 wallet detected. Connect MetaMask, Coinbase Wallet, or Rabby. Private-key entry and browser storage are disabled.');
       return;
     }
 
@@ -396,52 +339,7 @@ export default function BlockchainWalletComponent({
 
   // Generate a brand new local Web3 Wallet Key pair
   const handleGenerateNewKeypair = () => {
-    try {
-      const randomWallet = ethers.Wallet.createRandom();
-      setClientPrivateKey(randomWallet.privateKey);
-      setWalletAddress(randomWallet.address);
-      if (onAddressChange) onAddressChange(randomWallet.address);
-      localStorage.setItem('web3_active_private_key', randomWallet.privateKey);
-      setShowPrivateKeyInput(true);
-      setIsKeyRevealed(true);
-
-      // Persist newly generated address into Address Hub repository permanently
-      try {
-        const savedAddrs = localStorage.getItem('cb_addresses');
-        let parsedAddrs: any[] = [];
-        if (savedAddrs) {
-          try { parsedAddrs = JSON.parse(savedAddrs); } catch {}
-        }
-        if (!parsedAddrs.some((a: any) => a.address?.toLowerCase() === randomWallet.address.toLowerCase())) {
-          parsedAddrs.push({
-            id: `addr-${Date.now()}`,
-            coinSymbol: selectedNetwork.symbol || 'ETH',
-            address: randomWallet.address,
-            label: 'Web3 Self-Custody Account',
-            createdAt: Date.now(),
-            isGenerated: true,
-            balance: 0
-          });
-          localStorage.setItem('cb_addresses', JSON.stringify(parsedAddrs));
-        }
-      } catch (e) {
-        console.warn('Address persistence notice:', e);
-      }
-
-      // Setup backup wizard
-      setBackupWalletData({
-        id: `wallet_${Date.now()}`,
-        coinSymbol: selectedNetwork.symbol,
-        address: randomWallet.address,
-        label: 'Generated Web3 Self-Custody Account',
-        privateKey: randomWallet.privateKey,
-        seedPhrase: randomWallet.mnemonic?.phrase,
-        createdAt: Date.now()
-      });
-      setIsBackupWizardOpen(true);
-    } catch (err: any) {
-      alert('Error generating keypair: ' + err.message);
-    }
+    alert('Wallet generation is disabled until encrypted key custody, backup, and recovery are implemented. Connect an existing external wallet instead.');
   };
 
   // Fetch On-Chain Balances
@@ -452,6 +350,21 @@ export default function BlockchainWalletComponent({
     setRpcError(null);
 
     try {
+      let livePrices: Record<string, number> = {};
+      try {
+        const priceResponse = await fetch('/api/prices', { credentials: 'same-origin', signal: AbortSignal.timeout(12000) });
+        if (priceResponse.ok) {
+          const pricePayload = await priceResponse.json();
+          const priceMap = pricePayload?.prices || pricePayload || {};
+          for (const [symbol, value] of Object.entries(priceMap)) {
+            const amount = Number(typeof value === 'number' ? value : (value as any)?.USD);
+            if (Number.isFinite(amount) && amount > 0) livePrices[String(symbol).toUpperCase()] = amount;
+          }
+        }
+      } catch { /* keep balances unpriced when live market data is unavailable */ }
+      setLiveTokenPrices(livePrices);
+      const nativePrice = Number(livePrices[String(selectedNetwork.symbol || '').toUpperCase()] || 0);
+      setEthPriceUsd(nativePrice);
       // Connect to resilient provider
       const { provider } = await getResilientProvider(activeRpc);
 
@@ -459,7 +372,7 @@ export default function BlockchainWalletComponent({
       const nativeBalance = await provider.getBalance(walletAddress);
       const nativeBalanceFormatted = ethers.formatEther(nativeBalance);
       setEthBalance(parseFloat(nativeBalanceFormatted).toFixed(4));
-      setEthUsdValue(parseFloat(nativeBalanceFormatted) * ethPriceUsd);
+      setEthUsdValue(parseFloat(nativeBalanceFormatted) * nativePrice);
 
       // 2. Fetch Gas Price & Block Number
       const feeData = await provider.getFeeData();
@@ -475,7 +388,7 @@ export default function BlockchainWalletComponent({
       let discovered = 0;
 
       // Combine Common + User Imported
-      const allTokensToScan = [...COMMON_ERC20_TOKENS, ...userImportedTokens];
+      const allTokensToScan = [...COMMON_ERC20_TOKENS, ...userImportedTokens].filter(token => Number((token as any).chainId || 1) === Number(selectedNetwork.chainId));
 
       // Multi-call batching simulation
       const promises = allTokensToScan.map(async (token) => {
@@ -485,7 +398,7 @@ export default function BlockchainWalletComponent({
 
           if (bal > 0n) {
             const formatted = ethers.formatUnits(bal, token.decimals);
-            const unitPrice = resolveTokenPrice(token.symbol, token.estimatedPrice);
+            const unitPrice = Number(livePrices[String(token.symbol).toUpperCase()] || 0);
             discovered++;
             return {
               symbol: token.symbol,
@@ -512,13 +425,17 @@ export default function BlockchainWalletComponent({
 
       // 4. Calculate Total Portfolio USD
       const totalTokensVal = results.reduce((sum, b) => sum + b.fiatValueUsd, 0);
-      setTotalPortfolioUsd(totalTokensVal + (parseFloat(nativeBalanceFormatted) * ethPriceUsd));
+      setTotalPortfolioUsd(totalTokensVal + (parseFloat(nativeBalanceFormatted) * nativePrice));
+      const unpricedTokens = results.filter(balance => !(balance.unitPriceUsd > 0)).length;
+      const nativeBalanceIsZero = Number(nativeBalanceFormatted) === 0;
+      const hasAnyLivePrice = nativePrice > 0 || results.some(balance => balance.unitPriceUsd > 0);
+      setValuationStatus(!hasAnyLivePrice ? 'unavailable' : (unpricedTokens === 0 && (nativePrice > 0 || nativeBalanceIsZero) ? 'complete' : 'partial'));
 
       setLastRefreshedAt(new Date().toLocaleTimeString());
 
       // Callback to parent if provided
       if (onSyncBalances) {
-        onSyncBalances(results, nativeBalanceFormatted);
+        onSyncBalances(results, nativeBalanceFormatted, selectedNetwork, walletAddress);
       }
 
     } catch (err: any) {
@@ -569,7 +486,8 @@ export default function BlockchainWalletComponent({
         name,
         address: customContractInput,
         decimals: Number(decimals),
-        estimatedPrice: resolveTokenPrice(symbol)
+        estimatedPrice: 0,
+        chainId: selectedNetwork.chainId
       };
 
       setUserImportedTokens(prev => [...prev, newToken]);
@@ -584,62 +502,61 @@ export default function BlockchainWalletComponent({
     }
   };
 
-  // Handle Send Transaction
+  // Send only through an explicitly connected browser wallet. No local private key fallback.
   const handleSendTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!recipientAddress || !sendAmount) return;
+    if (!ethers.isAddress(recipientAddress)) {
+      setTxError('Enter a valid EVM recipient address.');
+      return;
+    }
+    if (!Number.isFinite(Number(sendAmount)) || Number(sendAmount) <= 0) {
+      setTxError('Enter a positive transaction amount.');
+      return;
+    }
+    if (!isBrowserWalletConnected || !browserWalletAccount || !(window as any).ethereum) {
+      setTxError('Connect an external wallet and approve the transaction there. Private-key signing is disabled.');
+      return;
+    }
 
     setIsSending(true);
     setTxError(null);
     setTxSuccessHash(null);
 
     try {
-      const { provider } = await getResilientProvider(activeRpc);
-      let signer;
-
-      if (isBrowserWalletConnected && browserWalletAccount) {
-        try {
-          const browserProvider = new ethers.BrowserProvider((window as any).ethereum);
-          signer = await browserProvider.getSigner();
-        } catch {
-          const keyToUse = clientPrivateKey || localStorage.getItem('web3_active_private_key');
-          if (!keyToUse && (import.meta as any).env?.PROD) {
-            throw new Error('Production security policy: External browser wallet connection or authorized server-side signing required.');
-          }
-          signer = new ethers.Wallet(keyToUse || '0xac15878b17e6cad8e6f8531bc6e6b8c9d09a250320a137d047395efd581f422e', provider);
-        }
-      } else {
-        const keyToUse = clientPrivateKey || localStorage.getItem('web3_active_private_key');
-        if (!keyToUse && (import.meta as any).env?.PROD) {
-          throw new Error('Production security policy: External browser wallet connection or authorized server-side signing required.');
-        }
-        signer = new ethers.Wallet(keyToUse || '0xac15878b17e6cad8e6f8531bc6e6b8c9d09a250320a137d047395efd581f422e', provider);
+      const browserProvider = new ethers.BrowserProvider((window as any).ethereum);
+      const network = await browserProvider.getNetwork();
+      if (Number(network.chainId) !== Number(selectedNetwork.chainId)) {
+        throw new Error(`Switch your wallet to ${selectedNetwork.name} (chain ${selectedNetwork.chainId}) before sending.`);
+      }
+      const signer = await browserProvider.getSigner();
+      const signerAddress = await signer.getAddress();
+      if (signerAddress.toLowerCase() !== browserWalletAccount.toLowerCase()) {
+        throw new Error('Connected wallet account changed. Reconnect and review the recipient and amount.');
       }
 
-      let txHash = '';
-
-      if (selectedToken === 'ETH') {
-        const tx = await signer.sendTransaction({
+      let tx: any;
+      if (selectedToken === selectedNetwork.symbol) {
+        tx = await signer.sendTransaction({
           to: recipientAddress,
           value: ethers.parseEther(sendAmount)
         });
-        txHash = tx.hash;
-        await tx.wait();
       } else {
-        const token = [...COMMON_ERC20_TOKENS, ...userImportedTokens].find(t => t.symbol === selectedToken);
-        if (!token) throw new Error('Token configuration not found');
+        const token = [...COMMON_ERC20_TOKENS, ...userImportedTokens].find(t =>
+          t.symbol === selectedToken &&
+          Number((t as any).chainId) === Number(selectedNetwork.chainId)
+        );
+        if (!token) throw new Error('Token contract is not verified for the selected network.');
         const contract = new ethers.Contract(token.address, ['function transfer(address to, uint256 amount) returns (bool)'], signer);
-        const tx = await contract.transfer(recipientAddress, ethers.parseUnits(sendAmount, token.decimals));
-        txHash = tx.hash;
-        await tx.wait();
+        tx = await contract.transfer(recipientAddress, ethers.parseUnits(sendAmount, token.decimals));
       }
 
-      setTxSuccessHash(txHash);
-      if (onTransactionSuccess) onTransactionSuccess(txHash);
-      if (onAddTransaction) {
-        onAddTransaction('SEND', selectedToken, parseFloat(sendAmount), parseFloat(sendAmount) * getTokenUnitPrice(selectedToken), `Sent to ${recipientAddress}`);
-      }
-      fetchBlockchainBalances();
+      const receipt = await tx.wait();
+      if (!receipt || Number(receipt.status) !== 1) throw new Error('Transaction receipt did not confirm successful execution.');
+      setTxSuccessHash(tx.hash);
+      if (onTransactionSuccess) onTransactionSuccess(tx.hash);
+      // The hash is displayed as wallet/provider evidence; no local ledger credit is created here.
+      void fetchBlockchainBalances();
     } catch (err: any) {
       setTxError(err.message || 'Transaction failed');
     } finally {
@@ -660,7 +577,7 @@ export default function BlockchainWalletComponent({
               <h2 className="text-lg font-bold text-white tracking-tight">On-Chain Web3 Self-Custody Wallet</h2>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-950/80 text-emerald-400 border border-emerald-800/60">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                Key Authority Active
+                External Wallet Required
               </span>
             </div>
             <p className="text-xs text-slate-400">
@@ -711,7 +628,7 @@ export default function BlockchainWalletComponent({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
           <div>
             <span className="text-xs font-medium text-slate-400 uppercase tracking-wider block mb-1">
-              Active Ethereum Web3 Wallet Address
+              Address queried on selected network
             </span>
             <div className="flex items-center gap-2 bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 px-3">
               <span className="font-mono text-xs text-blue-300 font-semibold truncate select-all">
@@ -732,8 +649,8 @@ export default function BlockchainWalletComponent({
               Combined On-Chain Balance ({selectedNetwork?.name || 'Active Network'})
             </span>
             <div className="text-2xl font-black text-white tracking-tight">
-              ${totalPortfolioUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              <span className="text-xs font-normal text-slate-400 ml-2">USD</span>
+              {valuationStatus === 'unavailable' ? 'Valuation unavailable' : `${totalPortfolioUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+              <span className="text-xs font-normal text-slate-400 ml-2">{valuationStatus === 'complete' ? 'USD' : valuationStatus === 'partial' ? 'USD · PARTIAL' : ''}</span>
             </div>
             {lastRefreshedAt && (
               <span className="text-[11px] text-slate-400">
@@ -743,54 +660,19 @@ export default function BlockchainWalletComponent({
           </div>
         </div>
 
-        {/* Private Key & Key Authority Controls Bar */}
-        <div className="mt-4 p-3 bg-slate-950/90 border border-slate-800 rounded-xl space-y-2.5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Key className="h-4 w-4 text-amber-400 shrink-0" />
-              <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider">Internal Signer Authority</span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setShowPrivateKeyInput(!showPrivateKeyInput)}
-                className="text-[10px] text-slate-400 hover:text-white font-bold transition flex items-center gap-1 cursor-pointer"
-              >
-                {showPrivateKeyInput ? 'Close Signer' : 'Import Private Key'}
-              </button>
-              <div className="w-1 h-1 rounded-full bg-slate-700" />
-              <button
-                onClick={handleGenerateNewKeypair}
-                className="text-[10px] text-blue-400 hover:text-blue-300 font-bold transition flex items-center gap-1 cursor-pointer"
-              >
-                <PlusCircle className="h-3 w-3" />
-                <span>Generate New Secure Identity</span>
-              </button>
-            </div>
+        <div className="mt-4 p-3 bg-slate-950/90 border border-slate-800 rounded-xl flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-[10px] font-bold text-slate-200 uppercase tracking-wider">External wallet signing only</div>
+            <p className="text-[10px] text-slate-500 mt-1">Private keys and seed phrases are not entered into or stored by this application.</p>
+            <p className="text-[10px] text-slate-500 mt-1">{isBrowserWalletConnected && browserWalletAccount ? `Connected: ${browserWalletAccount}` : 'No external wallet connected'}</p>
           </div>
-
-          {showPrivateKeyInput && (
-            <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 p-2 rounded-lg">
-              <input
-                type={isKeyRevealed ? 'text' : 'password'}
-                value={clientPrivateKey}
-                onChange={(e) => {
-                  setClientPrivateKey(e.target.value);
-                  if (ethers.isHexString(e.target.value, 32)) {
-                    const wallet = new ethers.Wallet(e.target.value);
-                    setWalletAddress(wallet.address);
-                    if (onAddressChange) onAddressChange(wallet.address);
-                    localStorage.setItem('web3_active_private_key', e.target.value);
-                  }
-                }}
-                placeholder="Enter 0x... Private Key for client-side signing"
-                className="bg-transparent border-none focus:ring-0 text-xs text-white flex-1 font-mono"
-              />
-              <button onClick={() => setIsKeyRevealed(!isKeyRevealed)} className="p-1 hover:bg-slate-800 rounded text-slate-400 cursor-pointer">
-                {isKeyRevealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-              </button>
-            </div>
-          )}
+          <button
+            onClick={handleConnectBrowserWallet}
+            disabled={isConnectingBrowser}
+            className="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-bold"
+          >
+            {isConnectingBrowser ? 'Connecting…' : isBrowserWalletConnected ? 'Reconnect wallet' : 'Connect external wallet'}
+          </button>
         </div>
       </div>
 
@@ -867,7 +749,7 @@ export default function BlockchainWalletComponent({
               <div className="text-right">
                 <div className="font-mono font-bold text-white text-sm">{ethBalance} {selectedNetwork.symbol}</div>
                 <div className="text-xs text-emerald-400 font-semibold">
-                  ${ethUsdValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                  {ethPriceUsd > 0 ? `${ethUsdValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD` : 'USD quote unavailable'}
                 </div>
               </div>
               <button
@@ -940,7 +822,7 @@ export default function BlockchainWalletComponent({
                     <div className="flex items-center gap-4">
                       <div className="text-right">
                         <div className="text-xs font-bold text-white font-mono">{token.balanceFormatted}</div>
-                        <div className="text-[10px] text-emerald-400 font-bold">${token.fiatValueUsd.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
+                        <div className="text-[10px] text-emerald-400 font-bold">{token.unitPriceUsd > 0 ? `${token.fiatValueUsd.toLocaleString(undefined, { minimumFractionDigits: 2 })}` : 'USD quote unavailable'}</div>
                       </div>
                       <button
                         onClick={() => { setActiveTab('send'); setSelectedToken(token.symbol); }}

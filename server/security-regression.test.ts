@@ -6,7 +6,8 @@ describe('Security & Configuration Regression Tests', () => {
   it('should verify Bitcoin RPC config defaults safely', () => {
     const config = getBitcoinRpcConfig();
     expect(config.url).toBeDefined();
-    expect(config.rpcUser).toBeDefined();
+    expect(config.rpcUser).not.toBe('bitcoinrpc');
+    expect(config.rpcPassword).not.toBe('local_secure_rpc_pass');
   });
 
   it('should enforce maintenance mode approval boundaries', () => {

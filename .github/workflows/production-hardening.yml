@@ -3,10 +3,11 @@ name: Production Hardening Validation
 on:
   push:
     branches:
-      - hardening/p0-settlement-auth-2026-11-24
+      - hardening/**
   pull_request:
     branches:
       - main
+      - hardening/**
   workflow_dispatch:
 
 permissions:
@@ -53,6 +54,26 @@ jobs:
         env:
           NODE_ENV: test
         run: npm run test:rate-limiter
+
+      - name: Financial compatibility route fail-closed regression test
+        env:
+          NODE_ENV: test
+        run: npm run test:financial-compat-routes
+
+      - name: Server financial route guard source regression test
+        env:
+          NODE_ENV: test
+        run: npm run test:server-financial-guards
+
+      - name: Bitcoin RPC read-only client regression test
+        env:
+          NODE_ENV: test
+        run: npm run test:bitcoin-rpc-client
+
+      - name: Bitcoin UTXO audit synthetic regression test
+        env:
+          NODE_ENV: test
+        run: npm run test:bitcoin-utxo-audit
 
       - name: Ledger transaction commit and rollback regression test
         env:

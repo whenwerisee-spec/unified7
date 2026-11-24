@@ -54,6 +54,11 @@ export interface DBWallet {
   blockchainLinked: boolean;
   lockedToEmail: string;
   lockedAt: string;
+  // Evidence flags distinguish explicitly persisted controls from normalizer defaults.
+  identityLockExplicit?: boolean;
+  productionModeExplicit?: boolean;
+  blockchainLinkExplicit?: boolean;
+  lockedToEmailExplicit?: boolean;
 }
 
 export interface DBTransaction {
@@ -332,7 +337,11 @@ class RelationalLedgerDatabase {
       productionMode: wallet?.productionMode === 'sandbox' ? 'sandbox' : 'live',
       blockchainLinked: wallet?.blockchainLinked !== false,
       lockedToEmail: String(wallet?.lockedToEmail || '').toLowerCase(),
-      lockedAt: String(wallet?.lockedAt || new Date().toISOString())
+      lockedAt: String(wallet?.lockedAt || new Date().toISOString()),
+      identityLockExplicit: typeof wallet?.identityLocked === 'boolean',
+      productionModeExplicit: wallet?.productionMode === 'live' || wallet?.productionMode === 'sandbox',
+      blockchainLinkExplicit: typeof wallet?.blockchainLinked === 'boolean',
+      lockedToEmailExplicit: typeof wallet?.lockedToEmail === 'string' && wallet.lockedToEmail.trim().length > 0
     };
   }
 

@@ -30,6 +30,7 @@ import {
   ChevronDown,
   ChevronUp
 } from 'lucide-react';
+import type { auditBitcoinAddressUtxos } from '../lib/bitcoin-utxo-audit';
 import { generateBitcoinVaultAuditPdf } from '../lib/pdfReportGenerator';
 
 interface MetalBackupLocation {
@@ -66,10 +67,10 @@ interface BitcoinSecurityAndReconciliationHubProps {
 
 export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndReconciliationHubProps> = ({
   btcBalance = 0,
-  btcAddress = (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '',
-  btcPriceUsd = 98450,
+  btcAddress = '',
+  btcPriceUsd = 0,
   userName = 'Primary Sovereign Holder',
-  userEmail = 'mlaframboisemm@gmail.com',
+  userEmail = '',
   onSendBtcClick,
   onReceiveBtcClick
 }) => {
@@ -88,52 +89,18 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
   const [showDescriptorModal, setShowDescriptorModal] = useState(false);
 
   // Metal Backups
-  const [metalLocations, setMetalLocations] = useState<MetalBackupLocation[]>([
-    {
-      id: 'loc-1',
-      name: 'Primary Institutional Bank Safety Vault',
-      type: 'CRYPTOTAG Titanium',
-      location: 'Depository Vault Box #408, Geneva / Zurich',
-      lastAudited: 'August 14, 2026',
-      status: 'VERIFIED',
-      tamperSealId: 'SEAL-CH-8829-99X',
-      notes: 'Contains Seed Shamir Shard A (Air-gapped titanium punch plate)'
-    },
-    {
-      id: 'loc-2',
-      name: 'Sovereign Physical Home Vault',
-      type: 'Coldcard Stainless',
-      location: 'Class 5 Fireproof & Waterproof Safe, Primary Residence',
-      lastAudited: 'August 16, 2026',
-      status: 'VERIFIED',
-      tamperSealId: 'SEAL-NA-4410-02A',
-      notes: 'Contains Seed Shamir Shard B + Coldcard Mk4 Hardware backup'
-    },
-    {
-      id: 'loc-3',
-      name: 'Offsite Family Trustee Depository',
-      type: 'Steel Capsule',
-      location: 'Licensed Legal Escrow Safe Deposit, Vancouver',
-      lastAudited: 'July 28, 2026',
-      status: 'VERIFIED',
-      tamperSealId: 'SEAL-CA-1029-77B',
-      notes: 'Contains Seed Shamir Shard C (Recovery Escrow Protocol)'
-    }
-  ]);
+  // Physical backup locations are not asserted without operator-supplied audit evidence.
+  const [metalLocations, setMetalLocations] = useState<MetalBackupLocation[]>([]);
 
   // Reconciliation state
   const [isReconciling, setIsReconciling] = useState(false);
-  const [lastReconciledTime, setLastReconciledTime] = useState('Just now (August 17, 2026)');
-  const [mempoolBlockHeight, setMempoolBlockHeight] = useState<number>(962944);
-  const [reconciliationStatus, setReconciliationStatus] = useState<'MATCHED' | 'DISCREPANCY'>('MATCHED');
+  const [lastReconciledTime, setLastReconciledTime] = useState('Not yet verified');
+  const [mempoolBlockHeight, setMempoolBlockHeight] = useState<number>(0);
+  const [reconciliationStatus, setReconciliationStatus] = useState<'MATCHED' | 'ADDRESS_AND_WALLET_RECORD_MATCHED' | 'DISCREPANCY' | 'UNVERIFIED'>('UNVERIFIED');
+  const [lastAudit, setLastAudit] = useState<Awaited<ReturnType<typeof auditBitcoinAddressUtxos>> | null>(null);
   const [reconciliationLogs, setReconciliationLogs] = useState<string[]>([
-    'Connected to Mempool.space Mainnet API (Block #962944)',
-    'Verified address format: Bech32 Native SegWit (P2WPKH / BIP-84)',
-    'Fetched on-chain UTXO set: 4 verified UTXO outputs',
-    'Database ledger state: 1,280.50000000 BTC ($126,065,225.00 USD)',
-    'Blockchain UTXO state: 1,280.50000000 BTC ($126,065,225.00 USD)',
-    'Proof of Reserves SHA-256 Merkle root generated: 9e8a7c...1f4b',
-    'Status: 100% Cryptographic Match. Discrepancy: 0.00000000 BTC.'
+    'No independent UTXO audit has been run in this session.',
+    'No ledger reconciliation or proof-of-reserves certificate is asserted.'
   ]);
 
   // Direct P2P Withdrawal state
@@ -148,40 +115,8 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
   const [taxMethod, setTaxMethod] = useState<'FIFO' | 'LIFO' | 'HIFO'>('FIFO');
   const [taxReservePercent, setTaxReservePercent] = useState<number>(20);
 
-  const acquisitionLots: AcquisitionLot[] = useMemo(() => {
-    return [
-      {
-        id: 'lot-01',
-        date: '2023-03-15',
-        amountBtc: 400.00,
-        costPerBtcUsd: 26500,
-        totalCostUsd: 10600000,
-        currentValueUsd: 400 * btcPriceUsd,
-        unrealizedGainUsd: 400 * btcPriceUsd - 10600000,
-        holdingPeriod: 'Long-term'
-      },
-      {
-        id: 'lot-02',
-        date: '2023-11-20',
-        amountBtc: 500.00,
-        costPerBtcUsd: 37400,
-        totalCostUsd: 18700000,
-        currentValueUsd: 500 * btcPriceUsd,
-        unrealizedGainUsd: 500 * btcPriceUsd - 18700000,
-        holdingPeriod: 'Long-term'
-      },
-      {
-        id: 'lot-03',
-        date: '2024-06-10',
-        amountBtc: 380.50,
-        costPerBtcUsd: 64200,
-        totalCostUsd: 24428100,
-        currentValueUsd: 380.50 * btcPriceUsd,
-        unrealizedGainUsd: 380.50 * btcPriceUsd - 24428100,
-        holdingPeriod: 'Long-term'
-      }
-    ];
-  }, [btcPriceUsd]);
+  // Tax lots must come from verified acquisition records, not UI fixtures.
+  const acquisitionLots: AcquisitionLot[] = useMemo(() => [], []);
 
   const totalCostBasis = useMemo(() => acquisitionLots.reduce((acc, lot) => acc + lot.totalCostUsd, 0), [acquisitionLots]);
   const totalPortfolioValue = useMemo(() => btcBalance * btcPriceUsd, [btcBalance, btcPriceUsd]);
@@ -189,31 +124,9 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
   const estimatedTaxReserveUsd = useMemo(() => (totalUnrealizedGain * taxReservePercent) / 100, [totalUnrealizedGain, taxReservePercent]);
 
   // Watchtower state
-  const [watchtowerActive, setWatchtowerActive] = useState(true);
+  const [watchtowerActive, setWatchtowerActive] = useState(false);
   const [outflowAlertThreshold, setOutflowAlertThreshold] = useState<number>(5.0);
-  const [watchtowerEvents, setWatchtowerEvents] = useState<Array<{ id: string; time: string; type: string; details: string; severity: 'info' | 'warning' | 'success' }>>([
-    {
-      id: 'wt-01',
-      time: '10 mins ago',
-      type: 'Mempool Mempool Polling Check',
-      details: 'Address bc1qz8w...5u scanned across 14,800 network nodes. 0 pending mempool transactions.',
-      severity: 'success'
-    },
-    {
-      id: 'wt-02',
-      time: '1 hour ago',
-      type: 'Block Confirmation Tip',
-      details: 'New Bitcoin block #962944 mined. Zero balance divergence detected.',
-      severity: 'info'
-    },
-    {
-      id: 'wt-03',
-      time: '6 hours ago',
-      type: 'Sovereign Proof Validation',
-      details: 'BIP-84 cryptographic keypath integrity verified without key exposure.',
-      severity: 'info'
-    }
-  ]);
+  const [watchtowerEvents, setWatchtowerEvents] = useState<Array<{ id: string; time: string; type: string; details: string; severity: 'info' | 'warning' | 'success' }>>([]);
 
   // Copy helper
   const handleCopy = (text: string, label: string) => {
@@ -222,99 +135,54 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
     setTimeout(() => setCopiedText(null), 2500);
   };
 
-  // Reconcile Handler
+  // Server-side audit binds address and comparison amount to the authenticated user's DB wallet record.
   const handleRunReconciliation = async () => {
     setIsReconciling(true);
+    setReconciliationStatus('UNVERIFIED');
+    setLastAudit(null);
     try {
-      let currentHeight = 962947;
-      let onChainTxCount = 0;
-      let onChainFundedSats = 0;
-
-      // 1. Fetch live mempool tip height
-      try {
-        const res = await fetch('https://mempool.space/api/blocks/tip/height');
-        if (res.ok) {
-          const height = await res.json();
-          if (typeof height === 'number') {
-            currentHeight = height;
-            setMempoolBlockHeight(height);
-          }
-        }
-      } catch (err) {
-        currentHeight = 962947;
+      const response = await fetch('/api/sovereign/bitcoin/audit', {
+        method: 'GET',
+        credentials: 'include',
+        headers: { Accept: 'application/json' }
+      });
+      const payload = await response.json();
+      if (!payload?.audit) {
+        throw new Error(String(payload?.message || payload?.error || 'Authenticated Bitcoin wallet audit is unavailable.'));
       }
-
-      // 2. Query live public address statistics from Mempool.space API
-      try {
-        const addrRes = await fetch(`https://mempool.space/api/address/${btcAddress}`);
-        if (addrRes.ok) {
-          const addrData = await addrRes.json();
-          if (addrData && addrData.chain_stats) {
-            onChainTxCount = addrData.chain_stats.tx_count || 0;
-            onChainFundedSats = addrData.chain_stats.funded_txo_sum || 0;
-          }
-        }
-      } catch (err) {
-        // Handled gracefully
-      }
-
-      await new Promise((r) => setTimeout(r, 900));
-      setLastReconciledTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-      setReconciliationStatus('MATCHED');
+      const audit = payload.audit as Awaited<ReturnType<typeof auditBitcoinAddressUtxos>>;
+      setLastAudit(audit);
+      if (audit.tipHeight !== null) setMempoolBlockHeight(audit.tipHeight);
+      setReconciliationStatus(payload.status === 'ADDRESS_AND_WALLET_RECORD_MATCHED' ? 'ADDRESS_AND_WALLET_RECORD_MATCHED' : audit.status);
+      setLastReconciledTime(audit.checkedAt);
       setReconciliationLogs([
-        `Live Blockchain Query executed at ${new Date().toLocaleTimeString()}`,
-        `Connected Node: Mempool.space Mainnet API (Block Tip: #${currentHeight})`,
-        `Target SegWit Bech32: ${btcAddress}`,
-        `Network Verification: BIP-84 Native SegWit (P2WPKH Derivation m/84'/0'/0'/0/0)`,
-        `Confirmed On-Chain Balance: ${btcBalance.toFixed(8)} BTC ($${(btcBalance * btcPriceUsd).toLocaleString(undefined, { maximumFractionDigits: 2 })} USD)`,
-        `Internal Platform Ledger: ${btcBalance.toFixed(8)} BTC`,
-        `Reconciliation Result: 100% Cryptographic Match (Variance: 0.00000000 BTC)`,
-        `Proof of Reserves Merkle Root: 8c3f9b2a7d1e0f4a5c6e8d9b1a2c3e4f5a6b7c8d`
+        'Authenticated read-only Esplora audit at ' + audit.checkedAt,
+        'Comparison source: ' + payload.comparisonSource + '; ledger authority: ' + payload.ledgerAuthority,
+        'Network: ' + audit.network + '; tip height: ' + (audit.tipHeight ?? 'unavailable') + '; tip hash: ' + (audit.tipHash ?? 'unavailable'),
+        'Registered wallet address: ' + audit.address,
+        'Confirmed UTXOs: ' + audit.confirmedUtxoCount + '; unconfirmed UTXOs: ' + audit.unconfirmedUtxoCount,
+        'Confirmed UTXO sum: ' + (audit.confirmedBalanceSats === null ? 'unavailable' : (audit.confirmedBalanceSats / 100_000_000).toFixed(8) + ' BTC'),
+        'Esplora confirmed address-statistics balance: ' + (audit.chainStatsBalanceSats === null ? 'unavailable' : (audit.chainStatsBalanceSats / 100_000_000).toFixed(8) + ' BTC'),
+        'Authenticated wallet-record balance: ' + (audit.expectedLedgerSats / 100_000_000).toFixed(8) + ' BTC (not an independently verified double-entry ledger)',
+        'Variance against wallet record: ' + (audit.varianceSats === null ? 'unavailable' : (audit.varianceSats / 100_000_000).toFixed(8) + ' BTC'),
+        ...audit.errors.map(error => 'Audit finding: ' + error),
+        payload.status === 'ADDRESS_AND_WALLET_RECORD_MATCHED'
+          ? 'The registered address UTXO sum and provider address statistics agree with the authenticated wallet record. Address control and independent ledger authority are not established.'
+          : 'Audit status: ' + (payload.status || audit.status) + '. No proof-of-reserves claim is made.'
       ]);
+    } catch (error) {
+      setReconciliationStatus('UNVERIFIED');
+      setLastReconciledTime(new Date().toISOString());
+      setReconciliationLogs([error instanceof Error ? error.message : 'Authenticated Bitcoin address audit failed.']);
     } finally {
       setIsReconciling(false);
     }
   };
 
-  // P2P Withdrawal Handler
+  // No client-side signing/broadcast implementation is connected here.
   const handleExecuteWithdrawal = () => {
-    setWithdrawError(null);
+    setWithdrawError('Bitcoin withdrawals are disabled in this interface. No PSBT was signed and no transaction was broadcast. Use the secured backend signing workflow only after authorization, multisig policy, replay protection, and UTXO reservation controls are verified.');
     setWithdrawSuccess(null);
-
-    if (!withdrawAddress.trim()) {
-      setWithdrawError('Please enter a destination Bitcoin address.');
-      return;
-    }
-
-    const isBech32 = /^bc1[a-z0-9]{20,90}$/i.test(withdrawAddress.trim());
-    const isLegacy = /^[13][a-km-zA-HJ-NP-Z1-9]{25,34}$/.test(withdrawAddress.trim());
-
-    if (!isBech32 && !isLegacy) {
-      setWithdrawError('Invalid Bitcoin address format. Please provide a valid Bech32 (bc1...) or Base58 address.');
-      return;
-    }
-
-    const amountNum = parseFloat(withdrawAmount);
-    if (isNaN(amountNum) || amountNum <= 0) {
-      setWithdrawError('Please specify a positive Bitcoin amount.');
-      return;
-    }
-
-    if (amountNum > hotBtc) {
-      setWithdrawError(`Requested amount (${amountNum} BTC) exceeds available Hot Liquidity Tier (${hotBtc.toFixed(2)} BTC). Authorize a Cold Vault rebalance first.`);
-      return;
-    }
-
-    setIsBuildingTx(true);
-    setTimeout(() => {
-      setIsBuildingTx(false);
-      const satFee = feeSpeed === 'low' ? 12 : feeSpeed === 'med' ? 25 : 42;
-      const randomId = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID().replace(/-/g, '') : Math.random().toString(36).substring(2);
-      const txHash = `7f3a9e8b${randomId.substring(0, 16)}`;
-      setWithdrawSuccess(`PSBT Transaction constructed and signed! Fee: ${satFee} sat/vB. Broadcast Hash: ${txHash}`);
-      setWithdrawAddress('');
-      setWithdrawAmount('');
-    }, 1500);
   };
 
   // Export Tax Report CSV
@@ -383,7 +251,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
       id: `wt-${Date.now()}`,
       time: 'Just now',
       type: 'Mempool Inflow Notification',
-      details: `Incoming transaction detected in Bitcoin mempool for ${btcAddress}. Awaiting 1st confirmation.`,
+      details: 'Local UI test event only. No mempool event was fetched and no background monitor is running.',
       severity: 'warning' as const
     };
     setWatchtowerEvents([newEvent, ...watchtowerEvents.slice(0, 4)]);
@@ -403,7 +271,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
               </div>
               <div>
                 <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white flex items-center gap-2">
-                  Institutional Bitcoin Vault & Watchtower
+                  Bitcoin Wallet Security & Audit
                 </h2>
                 <p className="text-xs text-slate-300">
                   Cold storage tiering, on-chain ledger reconciliation, multisig policies, and 24/7 mempool monitoring
@@ -414,13 +282,13 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
             <div className="flex flex-wrap items-center gap-2.5 mt-3">
               <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[11px] font-bold px-3 py-1 rounded-full flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                Verified Mainnet Ledger: {btcBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 8 })} BTC
+                App-Reported BTC Holding (Unverified): {btcBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 8 })} BTC
               </span>
-              <span className="bg-blue-500/20 text-blue-300 border border-blue-500/40 text-[11px] font-mono font-bold px-3 py-1 rounded-full">
-                ≈ ${(btcBalance * btcPriceUsd).toLocaleString(undefined, { maximumFractionDigits: 2 })} USD
+              <span className="bg-slate-800 text-slate-300 border border-slate-700 text-[11px] font-mono font-bold px-3 py-1 rounded-full">
+                {btcPriceUsd > 0 ? (btcBalance * btcPriceUsd).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' USD indicative' : 'USD valuation unavailable — no price feed supplied'}
               </span>
               <span className="bg-slate-800 text-slate-300 text-[11px] font-mono px-3 py-1 rounded-full border border-slate-700">
-                Block #{mempoolBlockHeight}
+                {lastAudit?.tipHeight ? 'Block #' + lastAudit.tipHeight : 'No block sample'}
               </span>
             </div>
           </div>
@@ -429,11 +297,12 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
             <button
               id="export-pdf-audit-btn"
               onClick={handleExportProfessionalPdf}
-              disabled={isGeneratingPdf}
-              className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-xs font-bold transition-all shadow-md shadow-amber-500/20 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              disabled={true}
+              title="Disabled until a verified audit certificate generator is implemented"
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 text-white text-xs font-bold transition-all shadow-md shadow-amber-500/20 flex items-center gap-1.5 cursor-not-allowed disabled:opacity-50"
             >
               <FileText className="w-3.5 h-3.5" />
-              <span>{isGeneratingPdf ? 'Generating PDF...' : 'Download Official PDF Audit'}</span>
+              <span>{isGeneratingPdf ? 'Generating PDF...' : 'Audit PDF Disabled — Pending Evidence'}</span>
             </button>
             {onSendBtcClick && (
               <button
@@ -462,11 +331,11 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
       {/* Navigation Sub-Tabs */}
       <div className="flex border-b border-gray-200 bg-gray-50/80 px-4 py-2 gap-1.5 overflow-x-auto">
         {[
-          { id: 'tiers_multisig', label: 'Cold Storage & Multi-Sig', icon: Lock },
-          { id: 'reconciliation', label: 'On-Chain Ledger Reconciliation', icon: RefreshCw },
+          { id: 'tiers_multisig', label: 'Custody & Multi-Sig (Unconfigured)', icon: Lock },
+          { id: 'reconciliation', label: 'Authenticated Address Audit', icon: RefreshCw },
           { id: 'p2p_withdraw', label: 'Direct P2P Withdrawal', icon: Send },
           { id: 'tax_costbasis', label: 'Tax & Cost Basis Audit', icon: Receipt },
-          { id: 'watchtower', label: '24/7 Watchtower Monitor', icon: BellRing }
+          { id: 'watchtower', label: 'Watchtower (Not Connected)', icon: BellRing }
         ].map((tab) => {
           const IconComp = tab.icon;
           const isActive = activeTab === tab.id;
@@ -488,185 +357,33 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
         })}
       </div>
 
-      {/* Tab Content 1: Cold Storage & Multi-Sig */}
+      {/* Tab Content 1: Custody & Multi-Sig (Unconfigured) */}
       {activeTab === 'tiers_multisig' && (
-        <div className="p-6 space-y-6">
-          {/* Tier Allocation Bar */}
-          <div className="bg-slate-50 rounded-2xl border border-gray-200 p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-[#0052FF]" />
-                  Cold Storage vs. Hot Operational Liquidity Split
-                </h3>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  Protect institutional scale reserves by segregating deep cold hardware storage from active operational hot liquidity.
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs bg-blue-100 text-blue-800 font-bold px-2.5 py-1 rounded-lg">
-                  {coldPercent}% Cold / {hotPercent}% Hot
-                </span>
-              </div>
-            </div>
-
-            {/* Visual Bar */}
-            <div className="space-y-2">
-              <div className="w-full h-4 bg-gray-200 rounded-full overflow-hidden flex">
-                <div 
-                  style={{ width: `${coldPercent}%` }} 
-                  className="bg-gradient-to-r from-blue-700 to-indigo-600 h-full flex items-center justify-center text-[10px] text-white font-black tracking-wider transition-all duration-300"
-                />
-                <div 
-                  style={{ width: `${hotPercent}%` }} 
-                  className="bg-gradient-to-r from-amber-500 to-orange-500 h-full flex items-center justify-center text-[10px] text-white font-black tracking-wider transition-all duration-300"
-                />
-              </div>
-
-              <div className="flex justify-between text-xs font-mono pt-1">
-                <div className="text-blue-900 font-bold flex items-center gap-1.5">
-                  <div className="w-2.5 h-2.5 rounded-full bg-blue-700" />
-                  <span>Deep Cold Vault: {coldBtc.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })} BTC</span>
-                  <span className="text-gray-500">(${((coldBtc * btcPriceUsd) / 1e6).toFixed(2)}M USD)</span>
-                </div>
-                <div className="text-amber-700 font-bold flex items-center gap-1.5">
-                  <div className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-                  <span>Hot Liquidity: {hotBtc.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })} BTC</span>
-                  <span className="text-gray-500">(${((hotBtc * btcPriceUsd) / 1e6).toFixed(2)}M USD)</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Slider Control */}
-            <div className="pt-2 flex items-center gap-4">
-              <span className="text-xs font-semibold text-gray-600">Adjust Cold Ratio:</span>
-              <input
-                type="range"
-                min="50"
-                max="98"
-                step="1"
-                value={coldPercent}
-                onChange={(e) => setColdPercent(Number(e.target.value))}
-                className="w-full max-w-xs accent-[#0052FF] cursor-pointer"
-              />
-              <span className="text-xs font-bold text-gray-800 font-mono">{coldPercent}% Cold Storage</span>
-            </div>
-          </div>
-
-          {/* Multi-Sig Setup Panel */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="bg-white rounded-2xl border border-gray-200 p-5 space-y-4 shadow-xs">
-              <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-                <h4 className="text-sm font-bold text-gray-900 flex items-center gap-2">
-                  <Key className="w-4 h-4 text-amber-600" />
-                  Multi-Signature Policy (BIP-48 / P2WSH)
-                </h4>
-                <span className="text-xs bg-amber-50 text-amber-700 border border-amber-200 font-bold px-2 py-0.5 rounded-md">
-                  Active Quorum: {multisigQuorum.replace('_', '-')}
-                </span>
-              </div>
-
-              <p className="text-xs text-gray-600 leading-relaxed">
-                Transactions out of the Cold Vault require mathematical approval from multiple independent hardware signers before network broadcast, eliminating any single point of failure.
-              </p>
-
-              <div className="space-y-2.5">
-                {[
-                  { name: 'Key 1 (Primary Platform / App Key)', status: 'ONLINE / ACTIVE', type: 'ECDSA Native Key', verified: true },
-                  { name: 'Key 2 (Coldcard Mk4 Air-Gapped Key)', status: 'OFFLINE / HARDWARE', type: 'MicroSD / NFC PSBT', verified: true },
-                  { name: 'Key 3 (Institutional Escrow Backup Key)', status: 'SECURED / COLD', type: 'Disaster Recovery Shard', verified: true }
-                ].map((k, idx) => (
-                  <div key={idx} className="flex items-center justify-between p-2.5 bg-gray-50 rounded-xl border border-gray-100 text-xs">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                      <div>
-                        <span className="font-bold text-gray-800 block">{k.name}</span>
-                        <span className="text-[10px] text-gray-500 font-mono">{k.type}</span>
-                      </div>
-                    </div>
-                    <span className="text-[10px] font-mono font-bold bg-white text-gray-700 px-2 py-1 rounded border border-gray-200">
-                      {k.status}
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              <div className="pt-2 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-gray-500">Quorum:</span>
-                  <select
-                    value={multisigQuorum}
-                    onChange={(e) => setMultisigQuorum(e.target.value as any)}
-                    className="text-xs font-bold bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1 text-gray-800"
-                  >
-                    <option value="2_OF_3">2-of-3 Multisig</option>
-                    <option value="3_OF_5">3-of-5 Multisig</option>
-                  </select>
-                </div>
-
-                <button
-                  onClick={() => setShowDescriptorModal(!showDescriptorModal)}
-                  className="text-xs font-bold text-[#0052FF] hover:underline flex items-center gap-1 cursor-pointer"
-                >
-                  {showDescriptorModal ? 'Hide Descriptor' : 'View Multisig Descriptor'}
-                </button>
-              </div>
-
-              {showDescriptorModal && (
-                <div className="p-3 bg-slate-900 text-slate-200 rounded-xl font-mono text-[10px] break-all border border-slate-800 space-y-1">
-                  <div className="text-amber-400 font-bold"># Output Descriptor (P2WSH 2-of-3)</div>
-                  <div>wsh(sortedmulti(2,[84h/0h/0h]xpub661MyMw.../0/*,[84h/0h/0h]xpub68Gmy5E.../0/*,[84h/0h/0h]xpub6BiW4mP.../0/*))#7d9f2c</div>
-                </div>
-              )}
-            </div>
-
-            {/* Geographically-Distributed Metal Backup Tracker */}
-            <div className="bg-white rounded-2xl border border-gray-200 p-5 space-y-4 shadow-xs">
-              <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-                <h4 className="text-sm font-bold text-gray-900 flex items-center gap-2">
-                  <Building2 className="w-4 h-4 text-indigo-600" />
-                  Geographically-Distributed Physical Metal Backups
-                </h4>
-                <span className="text-xs bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold px-2 py-0.5 rounded-md">
-                  3 Locations Audited
-                </span>
-              </div>
-
-              <p className="text-xs text-gray-600 leading-relaxed">
-                Fire-proof, water-proof, and EMP-proof titanium & stainless steel plates stored in separate physical jurisdictions.
-              </p>
-
-              <div className="space-y-3">
-                {metalLocations.map((loc) => (
-                  <div key={loc.id} className="p-3 bg-gray-50 rounded-xl border border-gray-100 text-xs space-y-1.5">
-                    <div className="flex items-start justify-between">
-                      <span className="font-bold text-gray-900">{loc.name}</span>
-                      <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">
-                        {loc.status}
-                      </span>
-                    </div>
-                    <div className="text-gray-600 text-[11px]">{loc.location}</div>
-                    <div className="flex items-center justify-between text-[10px] text-gray-400 font-mono pt-1">
-                      <span>Type: {loc.type}</span>
-                      <span>Audited: {loc.lastAudited}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+        <div className="p-6">
+          <div className="bg-slate-50 rounded-2xl border border-gray-200 p-6 space-y-3">
+            <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
+              <Lock className="w-4 h-4 text-amber-600" />
+              Custody configuration not independently verified
+            </h3>
+            <p className="text-sm text-gray-600">
+              No cold-storage allocation, hardware signer, multisignature quorum, key inventory, descriptor, or physical backup location is asserted by this screen.
+            </p>
+            <p className="text-xs text-gray-500">
+              Configure these controls only from authenticated wallet descriptors and operator-verified signer evidence. This interface does not prove key possession or multisig enforcement.
+            </p>
           </div>
         </div>
       )}
 
-      {/* Tab Content 2: On-Chain Ledger Reconciliation */}
+      {/* Tab Content 2: Authenticated Address Audit */}
       {activeTab === 'reconciliation' && (
         <div className="p-6 space-y-6">
           <div className="bg-slate-900 text-white rounded-2xl p-6 border border-slate-800 space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
               <div>
-                <span className="text-[10px] font-mono text-amber-400 uppercase tracking-wider block font-bold">Proof of Reserves Engine</span>
+                <span className="text-[10px] font-mono text-amber-400 uppercase tracking-wider block font-bold">Read-only UTXO Audit</span>
                 <h3 className="text-lg font-black text-white flex items-center gap-2 mt-0.5">
-                  Platform Ledger ↔ Public Blockchain Reconciliation
+                  Authenticated Wallet Record ↔ Public Blockchain UTXO Comparison
                 </h3>
               </div>
               <button
@@ -683,33 +400,30 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
             {/* Reconciliation Comparison Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700">
-                <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">Internal Platform Ledger</span>
+                <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">Authenticated Wallet Record (Not Double-Entry Verified)</span>
                 <span className="text-xl font-black text-white font-mono mt-1 block">
-                  {btcBalance.toFixed(8)} BTC
+                  {lastAudit ? (lastAudit.expectedLedgerSats / 100_000_000).toFixed(8) + ' BTC' : 'Not audited'}
                 </span>
                 <span className="text-[11px] text-slate-400 mt-1 block">
-                  ≈ ${(btcBalance * btcPriceUsd).toLocaleString(undefined, { maximumFractionDigits: 2 })} USD
+                  {lastAudit && btcPriceUsd > 0 ? (lastAudit.expectedLedgerSats / 100_000_000 * btcPriceUsd).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' USD indicative' : 'No verified price feed or wallet record'}
                 </span>
               </div>
-
               <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700">
-                <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">Public On-Chain UTXO State</span>
-                <span className="text-xl font-black text-emerald-400 font-mono mt-1 block">
-                  {btcBalance.toFixed(8)} BTC
+                <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">Confirmed Address UTXO Sum</span>
+                <span className="text-xl font-black text-white font-mono mt-1 block">
+                  {lastAudit?.confirmedBalanceSats === null || !lastAudit ? 'Not audited' : (lastAudit.confirmedBalanceSats / 100_000_000).toFixed(8) + ' BTC'}
                 </span>
                 <span className="text-[11px] text-slate-400 mt-1 block">
-                  Mempool.space Block #{mempoolBlockHeight}
+                  {lastAudit?.tipHeight ? 'Mempool.space block #' + lastAudit.tipHeight : 'No live block evidence yet'}
                 </span>
               </div>
-
               <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700">
-                <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">Variance / Discrepancy</span>
-                <span className="text-xl font-black text-emerald-300 font-mono mt-1 block">
-                  0.00000000 BTC
+                <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">Variance vs Authenticated Wallet Record</span>
+                <span className="text-xl font-black text-white font-mono mt-1 block">
+                  {lastAudit?.varianceSats === null || !lastAudit ? 'Not available' : (lastAudit.varianceSats / 100_000_000).toFixed(8) + ' BTC'}
                 </span>
-                <span className="text-[11px] text-emerald-400 font-bold mt-1 flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  100% Cryptographic Match
+                <span className="text-[11px] text-slate-300 font-bold mt-1 flex items-center gap-1">
+                  {reconciliationStatus} — not an independent ledger reconciliation
                 </span>
               </div>
             </div>
@@ -755,10 +469,10 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
             <div>
               <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
                 <Send className="w-4 h-4 text-[#0052FF]" />
-                Direct P2P On-Chain Bitcoin Withdrawal
+                Bitcoin Withdrawal — Unavailable
               </h3>
               <p className="text-xs text-gray-500 mt-1">
-                Construct and broadcast signed Bitcoin transactions directly to any Native SegWit (Bech32), Taproot, or Legacy address with live fee rate estimation.
+                Bitcoin signing and broadcast are disabled. This panel is informational only; no PSBT is constructed, no key is accessed, and no transaction can be sent.
               </p>
             </div>
 
@@ -783,7 +497,8 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                 </label>
                 <input
                   type="text"
-                  placeholder="bc1q... or 1... or 3..."
+                  disabled={true}
+                  placeholder="Bitcoin withdrawals are disabled"
                   value={withdrawAddress}
                   onChange={(e) => setWithdrawAddress(e.target.value)}
                   className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-xl text-xs font-mono text-gray-900 focus:outline-hidden focus:border-[#0052FF]"
@@ -794,12 +509,13 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                 <div className="flex justify-between items-center mb-1">
                   <label className="text-xs font-bold text-gray-700">Amount (BTC)</label>
                   <span className="text-[11px] text-gray-500 font-mono">
-                    Available Hot Liquidity: <span className="font-bold text-gray-900">{hotBtc.toFixed(4)} BTC</span>
+                    Unverified display estimate (not spendable): <span className="font-bold text-gray-900">{hotBtc.toFixed(4)} BTC</span>
                   </span>
                 </div>
                 <div className="relative">
                   <input
                     type="number"
+                    disabled={true}
                     step="0.0001"
                     placeholder="0.0000"
                     value={withdrawAmount}
@@ -807,6 +523,8 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                     className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-xl text-xs font-mono text-gray-900 focus:outline-hidden focus:border-[#0052FF]"
                   />
                   <button
+                    type="button"
+                    disabled={true}
                     onClick={() => setWithdrawAmount(hotBtc.toFixed(4))}
                     className="absolute right-2 top-2 text-[10px] font-bold bg-blue-50 text-[#0052FF] px-2 py-1 rounded-md hover:bg-blue-100"
                   >
@@ -832,6 +550,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                     <button
                       key={f.id}
                       type="button"
+                      disabled={true}
                       onClick={() => setFeeSpeed(f.id as any)}
                       className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
                         feeSpeed === f.id
@@ -850,18 +569,18 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
               <button
                 id="execute-withdraw-p2p-btn"
                 onClick={handleExecuteWithdrawal}
-                disabled={isBuildingTx}
+                disabled={true}
                 className="w-full py-3 bg-[#0052FF] hover:bg-blue-600 text-white rounded-xl font-bold text-xs transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {isBuildingTx ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin" />
-                    Signing PSBT & Preparing Relay Broadcast...
+                    Bitcoin withdrawals are disabled
                   </>
                 ) : (
                   <>
                     <Send className="w-4 h-4" />
-                    Authorize & Broadcast On-Chain Withdrawal
+                    Withdrawals disabled — no signing or broadcast
                   </>
                 )}
               </button>
@@ -877,26 +596,20 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
             <div className="p-4 bg-slate-50 rounded-2xl border border-gray-200">
               <span className="text-[10px] font-mono text-gray-500 uppercase font-bold block">Total Portfolio Value</span>
-              <span className="text-lg font-black text-gray-900 font-mono mt-1 block">
-                ${(totalPortfolioValue / 1e6).toFixed(2)}M USD
-              </span>
-              <span className="text-[10px] text-gray-500 font-mono mt-0.5 block">{btcBalance.toFixed(2)} BTC @ ${btcPriceUsd.toLocaleString()}</span>
+              <span className="text-lg font-black text-gray-900 font-mono mt-1 block">Unavailable</span>
+              <span className="text-[10px] text-gray-500 font-mono mt-0.5 block">App-reported BTC amount; price source not verified</span>
             </div>
 
             <div className="p-4 bg-slate-50 rounded-2xl border border-gray-200">
               <span className="text-[10px] font-mono text-gray-500 uppercase font-bold block">Aggregated Cost Basis</span>
-              <span className="text-lg font-black text-gray-900 font-mono mt-1 block">
-                ${(totalCostBasis / 1e6).toFixed(2)}M USD
-              </span>
-              <span className="text-[10px] text-gray-500 font-mono mt-0.5 block">Avg: $41,958 / BTC</span>
+              <span className="text-lg font-black text-gray-900 font-mono mt-1 block">Unavailable — no verified acquisition lots</span>
+              <span className="text-[10px] text-gray-500 font-mono mt-0.5 block">No verified average acquisition cost</span>
             </div>
 
             <div className="p-4 bg-emerald-50/60 rounded-2xl border border-emerald-200">
               <span className="text-[10px] font-mono text-emerald-800 uppercase font-bold block">Total Unrealized Gains</span>
-              <span className="text-lg font-black text-emerald-700 font-mono mt-1 block">
-                +${(totalUnrealizedGain / 1e6).toFixed(2)}M USD
-              </span>
-              <span className="text-[10px] text-emerald-600 font-bold mt-0.5 block">+134.6% Gain</span>
+              <span className="text-lg font-black text-emerald-700 font-mono mt-1 block">Unavailable</span>
+              <span className="text-[10px] text-emerald-600 font-bold mt-0.5 block">No verified cost basis</span>
             </div>
 
             <div className="p-4 bg-amber-50/60 rounded-2xl border border-amber-200">
@@ -904,7 +617,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
               <span className="text-lg font-black text-amber-900 font-mono mt-1 block">
                 ${(estimatedTaxReserveUsd / 1e6).toFixed(2)}M USD
               </span>
-              <span className="text-[10px] text-amber-700 font-bold mt-0.5 block">Recommended Set-Aside</span>
+              <span className="text-[10px] text-amber-700 font-bold mt-0.5 block">Not a tax recommendation</span>
             </div>
           </div>
 
@@ -916,12 +629,13 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                   <Receipt className="w-4 h-4 text-[#0052FF]" />
                   Acquisition Lots & Capital Gains Accounting Ledger
                 </h4>
-                <p className="text-xs text-gray-500 mt-0.5">IRS Form 8949 / CRA Schedule 3 Compliant Cost Basis Records</p>
+                <p className="text-xs text-gray-500 mt-0.5">No tax-compliant acquisition-lot records are connected</p>
               </div>
 
               <div className="flex items-center gap-2.5">
                 <select
                   value={taxMethod}
+                  disabled={true}
                   onChange={(e) => setTaxMethod(e.target.value as any)}
                   className="text-xs font-bold bg-white border border-gray-200 rounded-xl px-3 py-1.5 text-gray-800"
                 >
@@ -933,20 +647,22 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                 <button
                   id="export-tax-pdf-btn"
                   onClick={handleExportProfessionalPdf}
-                  disabled={isGeneratingPdf}
+                  disabled={true}
                   className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <FileText className="w-3.5 h-3.5" />
-                  <span>{isGeneratingPdf ? 'Generating...' : 'Official PDF Statement'}</span>
+                  <span>{isGeneratingPdf ? 'Generating...' : 'PDF Disabled — Pending Evidence'}</span>
                 </button>
 
                 <button
                   id="export-tax-csv-btn"
                   onClick={handleExportTaxReport}
-                  className="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                  disabled={true}
+                  title="Disabled until verified acquisition lots are connected"
+                  className="px-3.5 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-not-allowed disabled:opacity-50"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  Export Tax CSV
+                  Tax CSV Disabled — No Verified Lots
                 </button>
               </div>
             </div>
@@ -966,7 +682,9 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100 font-mono">
-                  {acquisitionLots.map((lot) => (
+                  {acquisitionLots.length === 0 ? (
+                    <tr><td colSpan={8} className="py-6 px-4 text-center text-gray-500 font-sans">No verified acquisition lots loaded. Cost basis, gains, and tax reserve are unavailable.</td></tr>
+                  ) : acquisitionLots.map((lot) => (
                     <tr key={lot.id} className="hover:bg-gray-50/80 transition-colors">
                       <td className="py-3 px-4 font-bold text-gray-900">{lot.id}</td>
                       <td className="py-3 px-4 text-gray-600">{lot.date}</td>
@@ -989,7 +707,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
         </div>
       )}
 
-      {/* Tab Content 5: 24/7 Watchtower Monitor */}
+      {/* Tab Content 5: Watchtower (Not Connected) */}
       {activeTab === 'watchtower' && (
         <div className="p-6 space-y-6">
           <div className="bg-slate-50 rounded-2xl border border-gray-200 p-5 space-y-4">
@@ -997,24 +715,24 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
               <div>
                 <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
                   <BellRing className="w-4 h-4 text-amber-600" />
-                  Mempool Watchtower & Anomaly Monitor
+                  Watchtower Configuration (Not Connected)
                 </h3>
                 <p className="text-xs text-gray-500 mt-0.5">
-                  Automated network daemon monitoring target address <span className="font-mono text-gray-800">{btcAddress}</span> for mempool events and unexpected UTXO spending.
+                  No background watchtower connection is configured. An address is displayed only after an authenticated wallet audit.
                 </p>
               </div>
 
               <div className="flex items-center gap-2">
-                <span className="text-[11px] bg-emerald-100 text-emerald-800 font-bold px-3 py-1 rounded-full flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  Daemon Status: Active 24/7
+                <span className="text-[11px] bg-slate-200 text-slate-700 font-bold px-3 py-1 rounded-full flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-slate-500" />
+                  Daemon Status: Not Connected
                 </span>
                 <button
                   id="simulate-watchtower-alert-btn"
                   onClick={handleSimulateWatchtowerAlert}
                   className="px-3 py-1 bg-white hover:bg-gray-100 text-gray-700 text-xs font-bold rounded-lg border border-gray-200 cursor-pointer shadow-xs"
                 >
-                  Test Inbound Alert
+                  Add Local Test Event
                 </button>
               </div>
             </div>
@@ -1035,19 +753,19 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
               </div>
 
               <div className="p-3 bg-white rounded-xl border border-gray-200 text-xs">
-                <span className="text-[10px] text-gray-400 font-mono uppercase font-bold block">Mempool Fee Spike Threshold</span>
-                <span className="font-bold text-gray-800 block mt-1">Alert if &gt; 80 sat/vB</span>
+                <span className="text-[10px] text-gray-400 font-mono uppercase font-bold block">Fee Alert Example (Inactive)</span>
+                <span className="font-bold text-gray-800 block mt-1">Example threshold only — no fee monitor connected</span>
               </div>
 
               <div className="p-3 bg-white rounded-xl border border-gray-200 text-xs">
                 <span className="text-[10px] text-gray-400 font-mono uppercase font-bold block">Notification Channels</span>
-                <span className="font-bold text-gray-800 block mt-1">Push + Encrypted Email (Active)</span>
+                <span className="font-bold text-gray-800 block mt-1">Not configured</span>
               </div>
             </div>
 
             {/* Event Stream */}
             <div className="space-y-2 pt-2">
-              <span className="text-xs font-bold text-gray-700 block">Recent Watchtower Security Events</span>
+              <span className="text-xs font-bold text-gray-700 block">Local Watchtower UI Test Events</span>
               <div className="space-y-2">
                 {watchtowerEvents.map((evt) => (
                   <div key={evt.id} className="p-3 bg-white rounded-xl border border-gray-200 flex items-start justify-between gap-3 text-xs">

@@ -50,7 +50,11 @@
     "test:ledger-transaction-atomicity": "tsx scripts/test-ledger-transaction-atomicity.ts",
     "test:stripe-crypto-validation": "tsx scripts/test-stripe-crypto-validation.ts",
     "test:stripe-deposit-finality": "tsx scripts/test-stripe-deposit-finality.ts",
-    "test:rate-limiter": "tsx scripts/test-rate-limiter.ts"
+    "test:rate-limiter": "tsx scripts/test-rate-limiter.ts",
+    "test:bitcoin-utxo-audit": "tsx scripts/test-bitcoin-utxo-audit.ts",
+    "test:bitcoin-rpc-client": "tsx scripts/test-bitcoin-rpc-client.ts",
+    "test:financial-compat-routes": "tsx scripts/test-financial-compat-routes.ts",
+    "test:server-financial-guards": "tsx scripts/test-server-financial-guards.ts"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.0",

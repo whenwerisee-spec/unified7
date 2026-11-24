@@ -26,14 +26,16 @@
     "userEnv": "BTC_RPC_USER",
     "passwordEnv": "BTC_RPC_PASSWORD",
     "methods": [
-      "listunspent",
-      "sendrawtransaction"
+      "getblockchaininfo",
+      "getblockcount",
+      "getbestblockhash",
+      "listunspent"
     ]
   },
   "signing": {
-    "sourceAddressEnv": "BTC_SOURCE_ADDRESS",
-    "signingWifEnv": "BTC_SIGNING_WIF",
-    "broadcastEnabledEnv": "BTC_ENABLE_BROADCAST"
+    "enabled": false,
+    "status": "blocked_until_secure_multisig_prevout_verification_utxo_reservation_idempotency_and_confirmation_controls_exist",
+    "sourceAddressEnv": "BTC_SOURCE_ADDRESS"
   },
   "fees": {
     "overrideEnv": "BTC_FEE_RATE_SAT_VB",

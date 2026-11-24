@@ -179,23 +179,15 @@ function buildCoinFromLive(symbol: string, usd: number, popularity: number, name
   };
 }
 
-const PUBLISHED_BTC_BALANCE = 1280.50;
 const PUBLISHED_BTC_ADDRESS = (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '';
-const DEFAULT_USD_BALANCE = 1791100.00;
+// Missing cash data is unknown, not a fabricated default balance.
+const DEFAULT_USD_BALANCE = 0;
 
 const DEFAULT_HOLDINGS: Holding[] = [];
 
-function mergePublishedBitcoinHolding(holdings: Holding[]): Holding[] {
-  const next = [...(holdings || [])];
-  const btcIdx = next.findIndex(h => h.symbol === 'BTC');
-  if (btcIdx > -1) {
-    if (next[btcIdx].amount < PUBLISHED_BTC_BALANCE) {
-      next[btcIdx] = { ...next[btcIdx], amount: PUBLISHED_BTC_BALANCE };
-    }
-  } else {
-    next.push({ symbol: 'BTC', amount: PUBLISHED_BTC_BALANCE, avgBuyPrice: 28500 });
-  }
-  return next;
+// Preserve imported holdings as-is. Never manufacture a BTC quantity in the UI.
+function preserveReportedHoldings(holdings: Holding[]): Holding[] {
+  return [...(holdings || [])];
 }
 
 const DEFAULT_COIN_LIST: Coin[] = [
@@ -269,7 +261,7 @@ export default function App() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return mergePublishedBitcoinHolding(parsed);
+          return preserveReportedHoldings(parsed);
         }
       }
       return DEFAULT_HOLDINGS;
@@ -902,7 +894,7 @@ export default function App() {
       if (scopedHoldings) {
         const parsed = JSON.parse(scopedHoldings);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          setHoldings(mergePublishedBitcoinHolding(parsed));
+          setHoldings(preserveReportedHoldings(parsed));
         } else {
           setHoldings(DEFAULT_HOLDINGS);
         }
@@ -1177,7 +1169,7 @@ export default function App() {
                 next.push(h);
               }
             });
-            return mergePublishedBitcoinHolding(next);
+            return preserveReportedHoldings(next);
           });
         }
 
@@ -1936,7 +1928,7 @@ export default function App() {
 
   // --- Calculations for Portfolio Sums ---
   const cryptoTotalValue = useMemo(() => {
-    const activeHoldings = mergePublishedBitcoinHolding(holdings);
+    const activeHoldings = preserveReportedHoldings(holdings);
     return activeHoldings.reduce((sum, hold) => {
       const coin = coins.find((c) => c && c.symbol === hold.symbol) ||
         DEFAULT_COIN_LIST.find((c) => c.symbol === hold.symbol);
@@ -1983,7 +1975,7 @@ export default function App() {
     });
 
     // 2. Crypto Assets (deduplicated & filtered to exclude fiat USD)
-    const rawActiveHoldings = mergePublishedBitcoinHolding(holdings);
+    const rawActiveHoldings = preserveReportedHoldings(holdings);
     const consolidatedMap = new Map<string, { symbol: string; amount: number }>();
     rawActiveHoldings.forEach((h) => {
       if (!h) return;
@@ -3554,7 +3546,7 @@ export default function App() {
           <div className="max-w-7xl mx-auto">
             <ErrorBoundary name="BitcoinAtmHubTab">
               <BitcoinAtmHub
-                btcBalance={PUBLISHED_BTC_BALANCE}
+                btcBalance={holdings.find(h => h.symbol === 'BTC')?.amount || 0}
                 btcAddress={PUBLISHED_BTC_ADDRESS}
                 coins={coins}
                 holdings={holdings}

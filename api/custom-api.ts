@@ -12,7 +12,13 @@ import InputValidator from '../src/lib/input-validator.js';
 import { AuthRegisterSchema, AuthLoginSchema } from '../src/lib/validation-schemas.js';
 
 const customRouter = express.Router();
-const JWT_SECRET = process.env.JWT_SECRET || '12345678901234567890123456789012';
+function getJwtSecret(): string {
+  const secret = process.env.JWT_SECRET || '';
+  if (secret.length < 32) {
+    throw new Error('JWT_SECRET must be explicitly configured with at least 32 characters.');
+  }
+  return secret;
+}
 
 // In-memory active session ID registry for revocation/logout
 export const activeSessions = new Set<string>();
@@ -46,13 +52,14 @@ export function authenticateSession(req: any, res: any, next: any) {
   }
 
   try {
-    const claims = verifySessionToken(token, JWT_SECRET);
+    const claims = verifySessionToken(token, getJwtSecret());
     if (!claims) {
       return next();
     }
 
-    // Check if session ID has been revoked (e.g. logged out)
-    if (claims.sid && !activeSessions.has(claims.sid)) {
+    // Every accepted session must carry a registered session ID. A missing
+    // or non-active ID is rejected, including after process restart.
+    if (!claims.sid || !activeSessions.has(claims.sid)) {
       return next();
     }
 
@@ -136,27 +143,12 @@ customRouter.post('/api/auth/register', (req, res) => {
 
 // POST /api/auth/reset-password
 customRouter.post('/api/auth/reset-password', (req, res) => {
-  const { email, password } = req.body;
-  if (!email || !password) {
-    return res.status(400).json({ error: 'INVALID_INPUT', message: 'Email and password are required' });
-  }
+  return res.status(503).json({
+    success: false,
+    error: 'SECURE_PASSWORD_RECOVERY_NOT_CONFIGURED',
+    message: 'Password recovery is disabled until a verified, single-use recovery-token flow is configured. No account password was changed.'
+  });
 
-  try {
-    const users = db.execute('SELECT * FROM users WHERE email = ?', [email]);
-    if (!users || users.length === 0) {
-      return res.status(404).json({ error: 'USER_NOT_FOUND', message: 'User not found' });
-    }
-
-    const user = users[0];
-    const salt = crypto.randomBytes(16).toString('hex');
-    const passwordHash = crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512').toString('hex');
-
-    db.execute('UPDATE users SET passwordHash = ?, salt = ? WHERE id = ?', [passwordHash, salt, user.id]);
-
-    return res.status(200).json({ success: true, message: 'Password successfully reset' });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'INTERNAL_ERROR', message: err.message });
-  }
 });
 
 // POST /api/auth/login
@@ -196,17 +188,17 @@ customRouter.post('/api/auth/login', (req, res) => {
     const sid = generateSessionId();
     activeSessions.add(sid);
 
-    // If 2FA is NOT enabled on user, we set mfa: true by default so they can move funds.
-    // If 2FA IS enabled on user, they must provide a valid mfaCode to get mfa: true.
-    const hasPassedMfa = user.twoFactorEnabled ? Boolean(mfaCode) : true;
+    // Password-only login is not MFA. Do not mint an MFA-passed claim unless
+    // an enabled TOTP factor was actually verified above.
+    const hasPassedMfa = Boolean(user.twoFactorEnabled);
 
     const token = signSessionToken(
       { sub: user.id, email: user.email, sid, mfa: hasPassedMfa, name: user.name },
-      JWT_SECRET,
+      getJwtSecret(),
       900
     );
 
-    res.setHeader('Set-Cookie', `cb_session=${token}; Path=/; HttpOnly`);
+    res.setHeader('Set-Cookie', `cb_session=${token}; Path=/; HttpOnly; Secure; SameSite=Strict`);
 
     return res.status(200).json({
       success: true,
@@ -242,7 +234,7 @@ customRouter.post('/api/auth/logout', (req: any, res) => {
     }
   }
 
-  res.setHeader('Set-Cookie', 'cb_session=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT');
+  res.setHeader('Set-Cookie', 'cb_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Expires=Thu, 01 Jan 1970 00:00:00 GMT');
   return res.status(200).json({ success: true, message: 'Successfully logged out' });
 });
 
@@ -251,26 +243,18 @@ customRouter.get('/api/messaging/emails', requireAuth, (req, res) => {
   return res.status(200).json({ success: true, emails: [] });
 });
 
-// POST /api/coinbase/trade (Protected Route with Idempotency)
-const coinbaseIdempotencyCache = new Map<string, { status: number; body: any }>();
-customRouter.post('/api/coinbase/trade', requireAuth, (req, res) => {
-  const idempotencyKey = req.headers['x-idempotency-key'] || req.body?.idempotencyKey;
-  if (idempotencyKey) {
-    const keyStr = String(idempotencyKey);
-    const cached = coinbaseIdempotencyCache.get(keyStr);
-    if (cached) {
-      return res.status(cached.status).json(cached.body);
-    }
-  }
-
-  const responseStatus = 400;
-  const responseBody = { error: 'INSUFFICIENT_FUNDS', message: 'Insufficient USD balance to execute trade' };
-
-  if (idempotencyKey) {
-    coinbaseIdempotencyCache.set(String(idempotencyKey), { status: responseStatus, body: responseBody });
-  }
-
-  return res.status(responseStatus).json(responseBody);
+// Coinbase trade execution is disabled until authenticated exchange credentials,
+// provider-side order state, balance checks, durable idempotency, and reconciliation
+// are implemented. Never cache a synthetic failure as an order result.
+customRouter.post('/api/coinbase/trade', requireAuth, (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_EXECUTED',
+    error: 'COINBASE_TRADE_ADAPTER_NOT_CONFIGURED',
+    ledgerChanged: false,
+    externalExecution: false,
+    message: 'No authenticated Coinbase trading adapter is connected. No order was submitted and no funds were moved.'
+  });
 });
 
 // Exchange execution requires a verified live exchange adapter.customRouter.post('/api/exchanges/trade', requireAuth, (_req, res) => {  return res.status(501).json({ success: false, error: 'EXCHANGE_NOT_CONNECTED', message: 'No live exchange adapter is connected; no trade was executed.' });});
@@ -284,51 +268,27 @@ customRouter.get('/api/exchanges/etransfer/get/:id', requireAuth, (req, res) => 
   return res.status(404).json({ error: 'NOT_FOUND', message: 'E-transfer not found' });
 });
 
-// Withdraw State Management
-interface PendingWithdrawal {
-  userId: string;
-  amount: number;
-  bankId: string;
-  state: string;
-}
-const pendingWithdrawals = new Map<string, PendingWithdrawal>();
-
-// POST /api/withdraw/redirect (Protected Route)
-customRouter.post('/api/withdraw/redirect', requireAuth, (req: any, res) => {
-  const { amount, bankId } = req.body;
-  if (!amount || !bankId) {
-    return res.status(400).json({ error: 'INVALID_INPUT', message: 'Amount and bankId are required' });
-  }
-
-  const state = `state_${crypto.randomUUID()}`;
-  pendingWithdrawals.set(state, {
-    userId: req.user.id,
-    amount: parseFloat(amount),
-    bankId,
-    state
-  });
-
-  const redirectUrl = `https://www.tangerine.ca/oauth/auth?state=${state}&operation_type=WITHDRAWAL&operation=WITHDRAWAL`;
-
-  return res.status(200).json({
-    state,
-    authorization_redirect_url: redirectUrl
+// Legacy bank OAuth redirects are disabled until a real provider adapter
+// implements signed state, PKCE, callback validation, token exchange, and
+// provider-side settlement confirmation. Never fabricate authorization codes.
+customRouter.post('/api/withdraw/redirect', requireAuth, (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_EXECUTED',
+    error: 'BANK_WITHDRAWAL_OAUTH_NOT_CONFIGURED',
+    externalExecution: false,
+    ledgerChanged: false,
+    message: 'No authenticated bank OAuth adapter is connected. No withdrawal or bank authorization was initiated.'
   });
 });
 
-// GET /api/withdraw/callback (Public Route for OAuth redirect)
-customRouter.get('/api/withdraw/callback', (req, res) => {
-  const { state, code } = req.query;
-
-  if (!code) {
-    const fallbackCode = `FALLBACK_AUTH_${crypto.randomUUID()}`;
-    const warning = 'MISSING_CODE_FALLBACK';
-    const redirectUrl = `https://www.pay.sovereigns.ca?code=${fallbackCode}&state=${state || ''}&warning=${warning}`;
-    return res.redirect(302, redirectUrl);
-  }
-
-  const redirectUrl = `https://www.pay.sovereigns.ca?code=${code}&state=${state || ''}`;
-  return res.redirect(302, redirectUrl);
+customRouter.get('/api/withdraw/callback', (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_VERIFIED',
+    error: 'BANK_WITHDRAWAL_CALLBACK_NOT_CONFIGURED',
+    message: 'The bank callback cannot validate state or exchange authorization codes. No code was forwarded or treated as proof of settlement.'
+  });
 });
 
 // Interac finalization requires a verified live banking adapter and provider receipt.customRouter.post('/api/v1/interac/finalize', requireAuth, (_req, res) => {  return res.status(501).json({ error: 'INTERAC_PROVIDER_NOT_CONNECTED', message: 'No live Interac adapter is connected; no wallet debit, transaction hash, or completed withdrawal was created.' });});
@@ -336,128 +296,118 @@ customRouter.get('/api/withdraw/callback', (req, res) => {
 // Prices require an authoritative market-data provider; no in-memory or random prices are served.customRouter.get('/api/prices', (_req, res) => {  return res.status(503).json({ error: 'PRICE_PROVIDER_NOT_CONNECTED', message: 'No live market-data provider is configured; no price snapshot was generated.' });});
 });
 
-// GET /api/coinbase/config & POST /api/coinbase/config
-customRouter.get('/api/coinbase/config', (req, res) => {
-  return res.json({
-    success: true,
-    mode: 'real',
-    stripeConfigured: true,
-    apiKeyConfigured: true,
-    environment: 'production',
-    exchange: 'Coinbase Advanced Trade / Coinbase55'
+// Coinbase compatibility endpoints do not have an authenticated provider adapter.
+// They must not claim configuration, live balances, or deposits from local fixtures.
+customRouter.get('/api/coinbase/config', requireAuth, (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_VERIFIED',
+    error: 'COINBASE_CONFIGURATION_NOT_VERIFIED',
+    message: 'No authenticated Coinbase configuration/health adapter is connected to this route.'
   });
 });
 
-customRouter.post('/api/coinbase/config', (req, res) => {
-  return res.json({
-    success: true,
-    message: 'Coinbase configuration updated successfully',
-    mode: 'real',
-    stripeConfigured: true
+customRouter.post('/api/coinbase/config', requireAuth, (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_EXECUTED',
+    error: 'COINBASE_CONFIGURATION_UPDATE_NOT_SUPPORTED',
+    message: 'This compatibility route cannot update provider credentials or configuration.'
   });
 });
 
-// GET /api/coinbase/balances
-customRouter.get('/api/coinbase/balances', (req: any, res) => {
-  const userId = req.user?.id || 'user_mlaframboisemm';
-  let usdBalance = 0;
-  try {
-    const walletRows = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']);
-    if (walletRows && walletRows.length > 0) {
-      usdBalance = walletRows[0].balance;
-    }
-  } catch (err) {
-    // Fallback to default balance
-  }
-
-  return res.json({
-    success: true,
-    usdBalance,
-    mode: 'real',
-    holdings: [
-      { symbol: 'BTC', name: 'Bitcoin', amount: 12.5, usdValue: 802500, price: 64200.00 },
-      { symbol: 'ETH', name: 'Ethereum', amount: 85.0, usdValue: 284750, price: 3350.00 },
-      { symbol: 'USDC', name: 'USD Coin', amount: 250000.0, usdValue: 250000, price: 1.00 },
-      { symbol: 'USD', name: 'US Dollar', amount: usdBalance, usdValue: usdBalance, price: 1.00 }
-    ],
-    transactions: []
+// A database wallet row is not an exchange balance. Do not invent holdings or
+// use a fallback user identity. The authoritative provider balance adapter is absent.
+customRouter.get('/api/coinbase/balances', requireAuth, (_req: any, res) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_VERIFIED',
+    error: 'COINBASE_BALANCE_ADAPTER_NOT_CONFIGURED',
+    message: 'No authenticated Coinbase account-balance adapter is connected. Local wallet records are not represented as Coinbase balances.'
   });
 });
 
-// POST /api/coinbase/deposit
-customRouter.post('/api/coinbase/deposit', (req, res) => {
-  const { amount = 100 } = req.body || {};
-  return res.json({
-    success: true,
-    message: `Successfully deposited $${amount} USD via Coinbase API`,
-    amount: parseFloat(amount),
-    txId: `cb-dep-${Date.now()}`
+// No external deposit adapter: do not create a fake transaction ID or report success.
+customRouter.post('/api/coinbase/deposit', requireAuth, (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    error: 'COINBASE_DEPOSIT_ADAPTER_NOT_CONFIGURED',
+    status: 'NOT_EXECUTED',
+    ledgerChanged: false,
+    externalExecution: false,
+    message: 'Deposit is unavailable because no authenticated Coinbase deposit adapter is connected.'
   });
 });
 
 // POST /api/coinbase/withdraw
-customRouter.post('/api/coinbase/withdraw', (req, res) => {
-  const { amount = 100 } = req.body || {};
-  return res.json({
-    success: true,
-    message: `Successfully withdrew $${amount} USD via Coinbase API`,
-    amount: parseFloat(amount),
-    txId: `cb-wth-${Date.now()}`
+// This legacy compatibility route has no authenticated provider settlement adapter.
+// Never manufacture a successful withdrawal or transaction reference.
+customRouter.post('/api/coinbase/withdraw', requireAuth, (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    error: 'COINBASE_WITHDRAWAL_ADAPTER_NOT_CONFIGURED',
+    status: 'NOT_EXECUTED',
+    ledgerChanged: false,
+    externalExecution: false,
+    message: 'Withdrawal is unavailable: no authenticated Coinbase settlement adapter is connected to this route.'
   });
 });
 
 // POST /api/coinbase/send
-customRouter.post('/api/coinbase/send', (req, res) => {
-  const { recipient = 'External Wallet', amount = 10, asset = 'USD' } = req.body || {};
-  return res.json({
-    success: true,
-    message: `Successfully transferred ${amount} ${asset} to ${recipient}`,
-    txId: `cb-snd-${Date.now()}`
+// This legacy compatibility route has no authenticated provider settlement adapter.
+// Never manufacture a successful transfer or transaction reference.
+customRouter.post('/api/coinbase/send', requireAuth, (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    error: 'COINBASE_SEND_ADAPTER_NOT_CONFIGURED',
+    status: 'NOT_EXECUTED',
+    ledgerChanged: false,
+    externalExecution: false,
+    message: 'Transfer is unavailable: no authenticated Coinbase settlement adapter is connected to this route.'
   });
 });
 
-// POST /api/coinbase/quiz
-customRouter.post('/api/coinbase/quiz', (req, res) => {
-  return res.json({
-    success: true,
-    rewardAmount: 5,
-    rewardAsset: 'USDC',
-    message: 'Quiz completed successfully! Reward credited to your wallet.'
+// No quiz-reward provider or ledger credit workflow is configured.
+customRouter.post('/api/coinbase/quiz', requireAuth, (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_EXECUTED',
+    error: 'QUIZ_REWARD_ADAPTER_NOT_CONFIGURED',
+    ledgerChanged: false,
+    message: 'No reward was credited; a verified reward policy and ledger workflow are not connected.'
   });
 });
 
 // GET & POST /api/coinbase/test
-customRouter.all('/api/coinbase/test', (req, res) => {
-  return res.json({
-    success: true,
-    status: 'CONNECTED',
-    exchange: 'Coinbase Advanced Trade API',
-    latencyMs: 18,
-    timestamp: new Date().toISOString()
+// A local route response is not proof of an authenticated Coinbase connection.
+customRouter.all('/api/coinbase/test', (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_VERIFIED',
+    error: 'COINBASE_CONNECTIVITY_NOT_VERIFIED',
+    message: 'No authenticated Coinbase provider health check is configured on this route.'
   });
 });
 
 // GET /api/runtime/config
-customRouter.get('/api/runtime/config', (req, res) => {
-  return res.json({
-    success: true,
-    environment: 'production',
-    productionMode: 'live',
-    mfaEnabled: false,
-    kycRequired: false,
-    version: '1.0.0-production'
+// Do not publish hardcoded claims about production mode, MFA, or KYC state.
+customRouter.get('/api/runtime/config', (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_VERIFIED',
+    error: 'RUNTIME_CONFIGURATION_NOT_VERIFIED',
+    message: 'Runtime security posture must be obtained from the authenticated server configuration.'
   });
 });
 
 // POST /api/dev/run-tests
-customRouter.post('/api/dev/run-tests', (req, res) => {
-  return res.json({
-    success: true,
-    status: 'PASSED',
-    passed: 18,
-    failed: 0,
-    total: 18,
-    details: 'All financial, authentication, ledger, Wise, and Coinbase balance sync tests passed.'
+// Test results must come from an actual test runner, never a static success response.
+customRouter.post('/api/dev/run-tests', (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_EXECUTED',
+    error: 'TEST_RUNNER_NOT_CONNECTED',
+    message: 'No server-side test runner is connected to this endpoint. Use the repository CI workflow for test evidence.'
   });
 });
 

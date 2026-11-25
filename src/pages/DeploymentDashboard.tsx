@@ -102,7 +102,7 @@ export function DeploymentDashboard() {
 
           <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-5 shadow-lg">
             <div className="flex items-center justify-between">
-              <span className="text-sm font-medium text-slate-400">Active Production Rails</span>
+              <span className="text-sm font-medium text-slate-400">Reported Gateway Entries</span>
               <Server className="w-5 h-5 text-emerald-400" />
             </div>
             <div className="mt-3 text-2xl font-bold text-slate-100">{gateways.length} Rails</div>
@@ -140,7 +140,7 @@ export function DeploymentDashboard() {
         <div className="bg-slate-900/80 border border-slate-800 rounded-xl overflow-hidden shadow-lg">
           <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between">
             <h2 className="text-lg font-semibold text-slate-200">Production Integration Telemetry</h2>
-            <span className="text-xs text-slate-400 font-mono">Zero Simulated Fallbacks</span>
+            <span className="text-xs text-slate-400 font-mono">Provider-reported status; no settlement proof</span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
@@ -159,8 +159,8 @@ export function DeploymentDashboard() {
                     <td className="px-6 py-4 text-slate-400 font-mono text-xs uppercase">{g.category}</td>
                     <td className="px-6 py-4 text-slate-400 font-mono text-xs">{g.endpoint}</td>
                     <td className="px-6 py-4">
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-950/60 text-emerald-400 border border-emerald-800/60">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700">
+                        <span className="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
                         {g.status}
                       </span>
                     </td>

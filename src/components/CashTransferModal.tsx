@@ -86,7 +86,7 @@ export default function CashTransferModal({
   const [withdrawMethod, setWithdrawMethod] = useState<'bank' | 'etransfer' | 'stripe'>(citizenship === 'CA' ? 'etransfer' : 'bank');
   const [etransferBankName, setEtransferBankName] = useState('TD Canada Trust');
   const [etransferEmail, setEtransferEmail] = useState(() => localStorage.getItem('cb_auth_email') || '');
-  const [etransferRef, setEtransferRef] = useState(() => 'CA' + Math.floor(100000 + Math.random() * 900000).toString());
+  const [etransferRef, setEtransferRef] = useState('');
   const [isEtransferVerifying, setIsEtransferVerifying] = useState(false);
   const [etransferStep, setEtransferStep] = useState(0);
 
@@ -147,7 +147,7 @@ export default function CashTransferModal({
   const [showStripePayoutConfirm, setShowStripePayoutConfirm] = useState<boolean>(false);
 
   const [localError, setLocalError] = useState<string | null>(null);
-  const [usdCadRate, setUsdCadRate] = useState<number>(1.365);
+  const [usdCadRate, setUsdCadRate] = useState<number>(0);
   const [successScreenData, setSuccessScreenData] = useState<{
     type: 'deposit' | 'withdraw';
     amount: number;
@@ -317,7 +317,7 @@ export default function CashTransferModal({
           setUsdCadRate(next);
         }
       } catch {
-        // Keep fallback static rate if live FX lookup fails.
+        // Leave FX unavailable; never substitute a static rate.
       }
     };
 
@@ -410,98 +410,13 @@ export default function CashTransferModal({
 
   const handlePlaidSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLocalError(null);
-    setIsPlaidConnecting(true);
-    setPlaidHandshakeStep(0);
-
-    try {
-      // Direct handoff to secure bank authorization
-      setLinkingStep('select-account');
-      setPushConfirmationStatus('waiting');
-    } catch (err: any) {
-      setLocalError(err.message || 'Verification failed.');
-    } finally {
-      setIsPlaidConnecting(false);
-    }
+    // Use Plaid's real Link token flow; never fabricate public tokens or account details.
+    await openPlaidLinkSDK();
   };
 
   const handleConfirmPlaidAccount = async () => {
-    setLocalError(null);
-    setIsPlaidConnecting(true);
-
-    const lastFour = selectedBankAccount === 'chequing' ? '4910' : selectedBankAccount === 'savings' ? '8271' : '1042';
-    const accountSubtype = selectedBankAccount === 'chequing' ? 'checking' : selectedBankAccount === 'savings' ? 'savings' : 'checking';
-    const directPublicToken = `public-live-${Date.now()}`;
-
-    try {
-      // 1. Link account via Plaid Link endpoint
-      const linkRes = await fetch(buildApiUrl('/api/plaid/link'), {
-        method: 'POST',
-        headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-        credentials: 'include',
-        body: JSON.stringify({
-          public_token: directPublicToken,
-          metadata: {
-            institution: { name: plaidSelectedBank },
-            account: { mask: lastFour, subtype: accountSubtype }
-          }
-        })
-      });
-
-      if (!linkRes.ok) {
-        throw new Error('Failed to link bank account with secure database.');
-      }
-
-      const plaidAccountData = await linkRes.json();
-
-      // 2. Connect Plaid Bank Account to Stripe ACH Processor
-      let stripeRes: any = null;
-      try {
-        const stripeConnectRes = await fetch(buildApiUrl('/api/plaid/stripe-connect'), {
-          method: 'POST',
-          headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-          credentials: 'include',
-          body: JSON.stringify({
-            public_token: directPublicToken,
-            access_token: plaidAccountData.access_token || `access-sandbox-${Date.now()}`,
-            account_id: plaidAccountData.account_id || `acc_${lastFour}`,
-            bank_name: plaidSelectedBank || 'Chase Bank',
-            last_four: lastFour,
-            currency: 'USD'
-          })
-        });
-        stripeRes = await stripeConnectRes.json().catch(() => null);
-      } catch (e: any) {
-        console.warn('[PLAID STRIPE] Inline connect note:', e?.message);
-      }
-
-      const newBank = {
-        id: stripeRes?.stripeBankAccountId || plaidAccountData.id || `bank-${Date.now()}`,
-        bankName: plaidSelectedBank || 'Chase Bank',
-        accountType: accountSubtype.toUpperCase(),
-        lastFour: lastFour,
-        stripeConnected: true,
-        stripeCustomerId: stripeRes?.stripeCustomerId,
-        bankAccountToken: stripeRes?.bankAccountToken
-      };
-
-      const updated = [...linkedBanks, newBank];
-      setLinkedBanks(updated);
-      try {
-        localStorage.setItem('cb_linked_banks', JSON.stringify(updated));
-      } catch (e) {
-        console.warn('Failed to save linked banks:', e);
-      }
-
-      setDepositBankId(newBank.id);
-      setWithdrawBankId(newBank.id);
-      setLinkingStep('success');
-      showToast(`Linked ${plaidSelectedBank} (••••${lastFour}) & connected to Stripe ACH!`, 'success');
-    } catch (err: any) {
-      setLocalError(err.message || 'Verification failed.');
-    } finally {
-      setIsPlaidConnecting(false);
-    }
+    setLocalError('Manual account confirmation is disabled. Complete the secure Plaid Link provider flow to link a verified account.');
+    showToast('Manual bank linking is disabled. No account was added.', 'error');
   };
 
   // Close Plaid
@@ -513,106 +428,21 @@ export default function CashTransferModal({
     setLocalError(null);
   };
 
-  // Handle Interac e-Transfer deposit execution
+  // Interac deposits remain disabled until a member-authorized provider adapter is connected.
   const handleExecuteEtransferDeposit = async () => {
-    setLocalError(null);
-    const amountCad = parseFloat(depositAmount);
-    if (isNaN(amountCad) || amountCad <= 0) {
-      setLocalError('Please enter a valid amount to deposit.');
-      return;
-    }
-
-    const amountUsd = cadToUsd(amountCad);
-
-    if (!etransferRef || etransferRef.trim().length < 6) {
-      setLocalError('Please enter a valid Interac reference code (e.g. CA128391).');
-      return;
-    }
-
-    setIsEtransferVerifying(true);
-    setEtransferStep(1);
-
-    try {
-      const response = await fetch(buildApiUrl('/api/coinbase/deposit'), {
-        method: 'POST',
-        headers: buildAuthHeaders({
-          'Content-Type': 'application/json'
-        }),
-        credentials: 'include',
-        body: JSON.stringify({
-          amount: amountUsd,
-          amountCad,
-          currency: 'CAD',
-          method: 'etransfer',
-          etransferRef: etransferRef.toUpperCase(),
-          etransferBankName
-        })
-      });
-
-      const resData = await response.json();
-      if (!response.ok) {
-        throw new Error(resData.message || resData.error || 'Server error');
-      }
-
-      const pendingExternal = resData?.status === 'PENDING_EXTERNAL_SETTLEMENT';
-
-      setEtransferStep(2);
-      setTimeout(() => setEtransferStep(3), 800);
-      setTimeout(() => {
-        const netAmount = amountUsd;
-
-        const tx: Transaction = {
-          id: resData.txId || `tx-etrans-${Date.now()}`,
-          type: 'RECEIVE',
-          assetSymbol: 'USD',
-          amount: netAmount,
-          fiatAmount: netAmount,
-          timestamp: Date.now(),
-          details: pendingExternal
-            ? `Pending External Settlement: Interac deposit request (${resData.provider || 'provider'}) from ${etransferBankName} (Ref: ${etransferRef.toUpperCase()}) - CA$${amountCad.toLocaleString(undefined, { minimumFractionDigits: 2 })}`
-            : `Interac e-Transfer Deposit from ${etransferBankName} (Ref: ${etransferRef.toUpperCase()}) - CA$${amountCad.toLocaleString(undefined, { minimumFractionDigits: 2 })}`
-        };
-
-        onAddTransaction(tx);
-        setIsEtransferVerifying(false);
-        setEtransferStep(0);
-
-        setSuccessScreenData({
-          type: 'deposit',
-          amount: amountCad,
-          fee: 0,
-          netAmount: netAmount,
-          bankName: `Interac (${etransferBankName})`,
-          speed: pendingExternal
-            ? `Pending External Settlement (Ref: ${etransferRef.toUpperCase()})`
-            : `Instant Auto-Deposit Match (Ref: ${etransferRef.toUpperCase()})`,
-          pendingExternal,
-          requestId: resData.txId
-        });
-
-        if (pendingExternal) {
-          showToast(`Interac request submitted: CA$${amountCad.toLocaleString(undefined, { minimumFractionDigits: 2 })} (≈ US$${netAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })})`, 'info');
-        } else {
-          onUpdateUsdBalance(usdBalance + netAmount);
-          showToast(`Interac e-Transfer matched and credited! CA$${amountCad.toLocaleString(undefined, { minimumFractionDigits: 2 })} (US$${netAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })})`, 'success');
-        }
-        
-        // Redirect to selected bank online banking portal
-        const targetUrl = bankUrls[etransferBankName] || 'https://www.scotiabank.com/online-banking';
-        window.open(targetUrl, '_blank');
-
-        setEtransferRef('CA' + Math.floor(100000 + Math.random() * 900000).toString());
-      }, 1600);
-    } catch (e: any) {
-      setIsEtransferVerifying(false);
-      setEtransferStep(0);
-      setLocalError(`Deposit failed: ${e.message}`);
-    }
+    setIsEtransferVerifying(false);
+    setEtransferStep(0);
+    setLocalError('Interac direct-deposit integration is not connected. No transfer was submitted and no wallet balance or ledger entry was changed.');
+    showToast('Interac direct deposit unavailable. No transfer or credit was created.', 'error');
   };
 
   // Handle Stripe payout execution
   const handleExecuteStripePayout = async () => {
     setLocalError(null);
+    if (usdCadRate <= 0) {
+      setLocalError('Live USD/CAD exchange rate is unavailable. No financial request was submitted.');
+      return;
+    }
     const amountCad = parseFloat(withdrawAmount);
     if (isNaN(amountCad) || amountCad <= 0) {
       setLocalError('Please enter a valid amount to withdraw.');
@@ -674,95 +504,10 @@ export default function CashTransferModal({
 
   // Handle Interac e-Transfer withdrawal execution
   const handleExecuteEtransferWithdrawal = async () => {
-    setLocalError(null);
-    const amountCad = parseFloat(withdrawAmount);
-    if (isNaN(amountCad) || amountCad <= 0) {
-      setLocalError('Please enter a valid amount to withdraw.');
-      return;
-    }
-
-    const amountUsd = cadToUsd(amountCad);
-
-    if (!canCoverWithdrawal(amountUsd, usdBalance)) {
-      setLocalError(`Insufficient USD cash balance. You have US$${usdBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })} (≈ CA$${usdToCad(usdBalance).toLocaleString(undefined, { minimumFractionDigits: 2 })}) available.`);
-      return;
-    }
-
-    setIsEtransferVerifying(true);
-    setEtransferStep(1);
-
-    try {
-      const response = await fetch(buildApiUrl('/api/coinbase/withdraw'), {
-        method: 'POST',
-        headers: buildAuthHeaders({
-          'Content-Type': 'application/json'
-        }),
-        credentials: 'include',
-        body: JSON.stringify({
-          amount: amountUsd,
-          amountCad,
-          currency: 'CAD',
-          method: 'etransfer',
-          etransferEmail
-        })
-      });
-
-      const resData = await response.json();
-      if (!response.ok) {
-        throw new Error(resData.message || resData.error || 'Server error');
-      }
-
-      const pendingExternal = resData?.status === 'PENDING_EXTERNAL_SETTLEMENT';
-
-      setEtransferStep(2);
-      setTimeout(() => setEtransferStep(3), 800);
-      setTimeout(() => {
-        const tx: Transaction = {
-          id: resData.txId || `tx-etrans-w-${Date.now()}`,
-          type: 'SEND',
-          assetSymbol: 'USD',
-          amount: amountUsd,
-          fiatAmount: amountUsd,
-          timestamp: Date.now(),
-          details: pendingExternal
-            ? `Pending External Settlement: Interac withdrawal request (${resData.provider || 'provider'}) to ${etransferEmail} - CA$${amountCad.toLocaleString(undefined, { minimumFractionDigits: 2 })}`
-            : `Interac e-Transfer Withdrawal to Scotiabank (${etransferEmail}) - CA$${amountCad.toLocaleString(undefined, { minimumFractionDigits: 2 })}`
-        };
-
-        onAddTransaction(tx);
-        setIsEtransferVerifying(false);
-        setEtransferStep(0);
-
-        setSuccessScreenData({
-          type: 'withdraw',
-          amount: amountCad,
-          fee: 0,
-          netAmount: amountUsd,
-          bankName: `Interac Scotiabank (${etransferEmail})`,
-          speed: pendingExternal ? 'Pending External Settlement' : 'Interac Instant Dispatched (15 Mins)',
-          pendingExternal,
-          requestId: resData.txId
-        });
-
-        if (pendingExternal) {
-          showToast(`Interac withdrawal request submitted: CA$${amountCad.toLocaleString(undefined, { minimumFractionDigits: 2 })} (≈ US$${amountUsd.toLocaleString(undefined, { minimumFractionDigits: 2 })})`, 'info');
-        } else {
-          onUpdateUsdBalance(usdBalance - amountUsd);
-          showToast(`Withdrawal of CA$${amountCad.toLocaleString(undefined, { minimumFractionDigits: 2 })} (US$${amountUsd.toLocaleString(undefined, { minimumFractionDigits: 2 })}) dispatched via Interac e-Transfer!`, 'success');
-        }
-
-        // Redirect to selected bank online banking portal
-        const targetUrl = bankUrls[etransferBankName] || 'https://www.scotiabank.com/online-banking';
-        window.open(targetUrl, '_blank');
-      }, 1600);
-    } catch (e: any) {
-      setIsEtransferVerifying(false);
-      setEtransferStep(0);
-      setLocalError(`Withdrawal failed: ${e.message}`);
-    }
+    setLocalError('Interac e-Transfer payout is not connected to a member-authorized provider. No payout was submitted and no balance was changed.');
+    showToast('Interac payout unavailable. No transfer was created.', 'error');
   };
 
-  // Handle deposit execution
   const handleExecuteDeposit = async () => {
     setLocalError(null);
     const amountNum = parseFloat(depositAmount);
@@ -805,7 +550,8 @@ export default function CashTransferModal({
         throw new Error(resData.message || resData.error || 'Server error');
       }
 
-      const pendingExternal = resData?.status === 'PENDING_EXTERNAL_SETTLEMENT';
+      if (!resData?.txId) throw new Error('Server returned no durable funding request ID. No local transaction was recorded.');
+      const pendingExternal = !(resData?.status === 'CONFIRMED' && resData?.providerVerified === true && typeof resData?.settlementProof === 'string' && resData.settlementProof.length > 0);
 
       setDepositProgressStep(2);
       setTimeout(() => setDepositProgressStep(3), 800);
@@ -814,15 +560,15 @@ export default function CashTransferModal({
         const netAmount = amountNum - fee;
 
         const tx: Transaction = {
-          id: resData.txId || `tx-dep-${Date.now()}`,
+          id: resData.txId,
           type: 'RECEIVE',
           assetSymbol: 'USD',
           amount: netAmount,
           fiatAmount: netAmount,
           timestamp: Date.now(),
           details: pendingExternal
-            ? `Pending External Settlement: ACH deposit request (${resData.provider || 'provider'}) from ${bank.bankName} (****${bank.lastFour})`
-            : `ACH Cash Deposit from ${bank.bankName} (****${bank.lastFour}) via ${depositSpeed === 'instant' ? 'Instant Credit' : 'Standard Clearing'}`
+            ? `Pending provider funding request — no ACH transfer has been submitted (${resData.provider || 'provider'}) from ${bank.bankName} (****${bank.lastFour})`
+            : `Provider-confirmed funding settlement from ${bank.bankName} (****${bank.lastFour}) via ${depositSpeed === 'instant' ? 'Instant Credit' : 'Standard Clearing'}`
         };
 
         onAddTransaction(tx);
@@ -834,27 +580,17 @@ export default function CashTransferModal({
           fee: fee,
           netAmount: netAmount,
           bankName: `${bank.bankName} (****${bank.lastFour})`,
-          speed: pendingExternal ? 'Pending External Settlement' : (depositSpeed === 'instant' ? 'Instant Credit' : 'Standard Clearing (1-3 Days)'),
+          speed: pendingExternal ? 'Provider funding request pending' : 'Provider settlement confirmed',
           pendingExternal,
           requestId: resData.txId
         });
         if (pendingExternal) {
-          showToast(`Deposit request submitted: $${netAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}`, 'info');
+          showToast(`Funding request recorded (wallet not credited): $${netAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}`, 'info');
         } else {
           onUpdateUsdBalance(usdBalance + netAmount);
           showToast(`Deposited $${netAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })} successfully!`, 'success');
         }
 
-        // Redirect to selected bank online banking portal
-        const bankNameNormalized = bank?.bankName || '';
-        let targetUrl = 'https://www.scotiabank.com/online-banking';
-        for (const k of Object.keys(bankUrls)) {
-          if (bankNameNormalized.toLowerCase().includes(k.toLowerCase())) {
-            targetUrl = bankUrls[k];
-            break;
-          }
-        }
-        window.open(targetUrl, '_blank');
       }, 1600);
     } catch (e: any) {
       setIsDepositing(false);
@@ -866,6 +602,10 @@ export default function CashTransferModal({
   // Handle withdrawal execution
   const handleExecuteWithdrawal = async () => {
     setLocalError(null);
+    if (usdCadRate <= 0) {
+      setLocalError('Live USD/CAD exchange rate is unavailable. No financial request was submitted.');
+      return;
+    }
     const amountNum = parseFloat(withdrawAmount);
     if (isNaN(amountNum) || amountNum <= 0) {
       setLocalError('Please enter a valid amount to withdraw.');
@@ -909,7 +649,8 @@ export default function CashTransferModal({
         throw new Error(resData.message || resData.error || 'Server error');
       }
 
-      const pendingExternal = resData?.status === 'PENDING_EXTERNAL_SETTLEMENT';
+      if (!resData?.txId) throw new Error('Server returned no durable funding request ID. No local transaction was recorded.');
+      const pendingExternal = !(resData?.status === 'CONFIRMED' && resData?.providerVerified === true && typeof resData?.settlementProof === 'string' && resData.settlementProof.length > 0);
 
       setWithdrawProgressStep(2);
       setTimeout(() => setWithdrawProgressStep(3), 800);
@@ -918,15 +659,15 @@ export default function CashTransferModal({
         const finalAmount = amountNum - fee;
 
         const tx: Transaction = {
-          id: resData.txId || `tx-wth-${Date.now()}`,
+          id: resData.txId,
           type: 'SEND',
           assetSymbol: 'USD',
           amount: amountNum,
           fiatAmount: amountNum,
           timestamp: Date.now(),
           details: pendingExternal
-            ? `Pending External Settlement: ACH withdrawal request (${resData.provider || 'provider'}) to ${bank.bankName} (****${bank.lastFour})`
-            : `ACH Cash Withdrawal to ${bank.bankName} (****${bank.lastFour}) using ${withdrawSpeed === 'instant' ? 'Instant' : 'Standard'} route`
+            ? `Pending provider payout request — no bank transfer has been submitted (${resData.provider || 'provider'}) to ${bank.bankName} (****${bank.lastFour})`
+            : `Provider-confirmed payout settlement to ${bank.bankName} (****${bank.lastFour}) using ${withdrawSpeed === 'instant' ? 'Instant' : 'Standard'} route`
         };
 
         onAddTransaction(tx);
@@ -938,27 +679,17 @@ export default function CashTransferModal({
           fee: fee,
           netAmount: finalAmount,
           bankName: `${bank.bankName} (****${bank.lastFour})`,
-          speed: pendingExternal ? 'Pending External Settlement' : (withdrawSpeed === 'instant' ? 'Instant ACH' : 'Standard ACH (1-3 Days)'),
+          speed: pendingExternal ? 'Provider payout request pending' : 'Provider settlement confirmed',
           pendingExternal,
           requestId: resData.txId
         });
         if (pendingExternal) {
-          showToast(`Withdrawal request submitted: $${amountNum.toLocaleString(undefined, { minimumFractionDigits: 2 })}`, 'info');
+          showToast(`Payout request recorded (wallet not debited): $${amountNum.toLocaleString(undefined, { minimumFractionDigits: 2 })}`, 'info');
         } else {
           onUpdateUsdBalance(usdBalance - amountNum);
           showToast(`Withdrew $${amountNum.toLocaleString(undefined, { minimumFractionDigits: 2 })} successfully!`, 'success');
         }
 
-        // Redirect to selected bank online banking portal
-        const bankNameNormalized = bank?.bankName || '';
-        let targetUrl = 'https://www.scotiabank.com/online-banking';
-        for (const k of Object.keys(bankUrls)) {
-          if (bankNameNormalized.toLowerCase().includes(k.toLowerCase())) {
-            targetUrl = bankUrls[k];
-            break;
-          }
-        }
-        window.open(targetUrl, '_blank');
       }, 1600);
     } catch (e: any) {
       setIsWithdrawing(false);
@@ -1031,6 +762,10 @@ export default function CashTransferModal({
 
   const handleInitiateSovereignsGateway = async (overrideKey?: string, overrideName?: string) => {
     setLocalError(null);
+    if (usdCadRate <= 0) {
+      setLocalError('Live USD/CAD exchange rate is unavailable. No financial request was submitted.');
+      return;
+    }
     const amountCad = parseFloat(depositAmount);
     if (isNaN(amountCad) || amountCad <= 0) {
       setLocalError('Please enter a valid amount.');
@@ -1089,6 +824,10 @@ export default function CashTransferModal({
 
   const handleStripeDeposit = async () => {
     setLocalError(null);
+    if (usdCadRate <= 0) {
+      setLocalError('Live USD/CAD exchange rate is unavailable. No financial request was submitted.');
+      return;
+    }
     const amountCad = parseFloat(depositAmount);
     if (isNaN(amountCad) || amountCad <= 0) {
       setLocalError('Please enter a valid amount.');
@@ -1128,6 +867,10 @@ export default function CashTransferModal({
 
   const handleInitiateSovereignsWithdrawal = async (overrideKey?: string, overrideName?: string) => {
     setLocalError(null);
+    if (usdCadRate <= 0) {
+      setLocalError('Live USD/CAD exchange rate is unavailable. No financial request was submitted.');
+      return;
+    }
     const amountCad = Number.parseFloat(withdrawAmount);
     if (Number.isNaN(amountCad) || amountCad <= 0) {
       setLocalError('Please enter a valid amount.');
@@ -1715,7 +1458,7 @@ export default function CashTransferModal({
                   <div className="px-3 py-2 rounded-xl bg-gray-900/60 border border-gray-800/80 flex flex-col justify-center">
                     <span className="text-[9px] text-gray-500 font-bold uppercase tracking-tight">KYC Profile</span>
                     <span className="text-[11px] text-gray-200 font-extrabold mt-0.5 truncate">
-                      👤 Marcel Laframboise
+                      Account holder not verified by provider
                     </span>
                   </div>
                   <div className="px-3 py-2 rounded-xl bg-gray-900/60 border border-gray-800/80 flex flex-col justify-center">
@@ -2002,7 +1745,7 @@ export default function CashTransferModal({
                               />
                             </div>
                             <p className="text-[10px] text-gray-500 mt-2 font-medium">
-                              Approx credited to wallet: US${(cadToUsd(parseFloat(depositAmount) || 0)).toLocaleString(undefined, { minimumFractionDigits: 2 })} at FX {usdCadRate.toFixed(4)}
+                              Approx credited to wallet: {usdCadRate > 0 ? `US${cadToUsd(parseFloat(depositAmount) || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}` : 'Unavailable'} at FX {usdCadRate > 0 ? usdCadRate.toFixed(4) : 'Unavailable'}
                             </p>
                           </div>
 
@@ -2314,7 +2057,7 @@ export default function CashTransferModal({
                               </button>
                             </div>
                             <p className="text-[10px] text-gray-500 mt-2 font-medium">
-                              Approx wallet debit: US${(cadToUsd(parseFloat(withdrawAmount) || 0)).toLocaleString(undefined, { minimumFractionDigits: 2 })} at FX {usdCadRate.toFixed(4)}
+                              Approx wallet debit: {usdCadRate > 0 ? `US${cadToUsd(parseFloat(withdrawAmount) || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}` : 'Unavailable'} at FX {usdCadRate.toFixed(4)}
                             </p>
                           </div>
 
@@ -2390,7 +2133,7 @@ export default function CashTransferModal({
                             </div>
                             <div className="flex justify-between border-t border-gray-200/60 pt-1.5 text-blue-700">
                               <span>Estimated wallet debit</span>
-                              <span>US${(cadToUsd(parseFloat(withdrawAmount) || 0)).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                              <span>{usdCadRate > 0 ? `US${cadToUsd(parseFloat(withdrawAmount) || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}` : 'Unavailable'}</span>
                             </div>
                           </div>
 
@@ -2521,8 +2264,8 @@ export default function CashTransferModal({
                               requestedAmountUsd: cadToUsd(parseFloat(withdrawAmount) || 0),
                               exchangeRate: usdCadRate,
                               bankName: activeSelectedBankName || 'Tangerine Bank / Chequing Account (Connected)',
-                              accountMask: '•••••••• 6812',
-                              accountHolder: 'Marcel Laframboise',
+                              accountMask: 'Not verified by provider',
+                              accountHolder: 'Not verified by provider',
                               clearingMethod: 'Stripe ACH Express (Same-Day Clearing)',
                               stripePrimaryAvailableUsd: 1475.20,
                               stripeConnectedAvailableUsd: 850.00,

@@ -106,50 +106,10 @@ export default function SovereignIntelligenceView({
 
   // Live Yield Engine State
   const [selectedYieldSymbol, setSelectedYieldSymbol] = useState<string>('ETH');
-  const [isClaimingYield, setIsClaimingYield] = useState(false);
 
-  // Derive yield candidates from sovereignTokens
-  const yieldCandidates = useMemo(() => {
-    return sovereignTokens.map(t => ({
-      symbol: t.symbol,
-      name: t.name,
-      // Simulate pending yield if not present (Institutional baseline)
-      pending: t.symbol === 'ETH' ? 1.4582 : t.symbol === 'USDF' ? 24500.00 : (Number(t.balance.replace(/,/g, '')) * 0.00012)
-    })).filter(y => y.pending > 0);
-  }, [sovereignTokens]);
-
-  const activeYield = yieldCandidates.find(y => y.symbol === selectedYieldSymbol) || yieldCandidates[0] || null;
-
-  const handleClaimYield = async (asset: string, amount: number) => {
-    setIsClaimingYield(true);
-    try {
-      const res = await fetch('/api/yield/claim', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sourceId: asset === 'ETH' ? 'KILN_LIDO' : asset === 'USDF' ? 'BLACKROCK_BUIDL' : `GENERIC_${asset}`,
-          asset,
-          amount,
-          destinationAddress: sovIntelState.targetYieldAddress
-        })
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        triggerNotification(`Successfully claimed ${amount.toFixed(4)} ${asset} to your Sovereign Yield Hub! Hash: ${data.txHash.slice(0, 10)}...`, 'success');
-        if (onAddTransaction && data.transaction) {
-          onAddTransaction(data.transaction);
-        }
-        // Update local state if needed (simulated)
-      } else {
-        triggerNotification(`Yield claim failed: ${data.message || 'Unknown error'}`, 'error');
-      }
-    } catch (e: any) {
-      triggerNotification(`Network error during yield claim: ${e.message}`, 'error');
-    } finally {
-      setIsClaimingYield(false);
-    }
-  };
-
+  // No pending yield is shown without provider-reconciled reward data.
+  const yieldCandidates: Array<{ symbol: string; name: string; pending: number }> = [];
+  const activeYield: { symbol: string; name: string; pending: number } | null = null;
   const handleRunUnifiedSync = async () => {
     setIsSyncingUnified(true);
     triggerNotification('Executing Unified Centralized Ledger Sync (Coinbase, Wise, Plaid, Stripe)...', 'info');
@@ -2120,10 +2080,10 @@ export default function SovereignIntelligenceView({
                 </div>
 
                 <div className="space-y-4 lg:border-l lg:border-slate-800 lg:pl-6">
-                  <span className="text-[10px] font-mono font-bold text-slate-400 uppercase tracking-wider block font-bold text-amber-400">4. Live Pending Rewards</span>
+                  <span className="text-[10px] font-mono font-bold text-slate-400 uppercase tracking-wider block font-bold text-amber-400">4. Provider-Verified Pending Rewards</span>
                   <div className="space-y-3">
                     <div className="space-y-1.5">
-                      <label className="text-[9px] text-slate-500 uppercase block font-bold px-1">Select Claimable Asset</label>
+                      <label className="text-[9px] text-slate-500 uppercase block font-bold px-1">No provider-verified reward records</label>
                       <select
                         value={selectedYieldSymbol}
                         onChange={(e) => setSelectedYieldSymbol(e.target.value)}
@@ -2139,17 +2099,16 @@ export default function SovereignIntelligenceView({
 
                     <div className="p-4 bg-slate-900/60 border border-slate-800 rounded-xl flex items-center justify-between">
                       <div>
-                        <span className="text-[9px] text-slate-500 uppercase block font-bold">{activeYield?.name || 'Active Asset'} (Real-Time)</span>
+                        <span className="text-[9px] text-slate-500 uppercase block font-bold">Provider reward status</span>
                         <span className="text-sm font-mono font-black text-emerald-400">
-                          {activeYield?.pending.toLocaleString(undefined, { maximumFractionDigits: 4 })} {activeYield?.symbol}
+                          No verified reward data
                         </span>
                       </div>
                       <button
-                        onClick={() => handleClaimYield(activeYield?.symbol, activeYield?.pending)}
-                        disabled={!activeYield || activeYield.pending === 0 || isClaimingYield}
+                        disabled={true}
                         className="px-4 py-2 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-white rounded-lg text-[10px] font-black border border-emerald-500/40 transition disabled:opacity-30 cursor-pointer shadow-lg shadow-emerald-500/5"
                       >
-                        {isClaimingYield ? 'CLAIMING...' : 'CLAIM REWARDS'}
+                        CLAIM UNAVAILABLE
                       </button>
                     </div>
                   </div>
@@ -3522,13 +3481,13 @@ export default function SovereignIntelligenceView({
                     <h3 className="text-base font-extrabold text-white tracking-tight">Sovereign KYC/AML Passport & Source of Wealth</h3>
                   </div>
                   <p className="text-xs text-slate-400 max-w-2xl">
-                    Pre-cleared institutional identity profile. Automatically broadcast Source of Wealth (SoW) metadata to banks and exchanges to ensure "No Questions Asked" transaction settlement.
+                    KYC and source-of-wealth status must be confirmed by the connected compliance provider. This screen does not bypass bank, exchange, or regulatory review.
                   </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <span className="px-3 py-1 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-mono font-bold rounded-full flex items-center gap-1.5">
                     <CheckCircle2 className="w-3 h-3" />
-                    PRE-CLEARED STATUS
+                    VERIFICATION NOT CONFIRMED
                   </span>
                 </div>
               </div>
@@ -3537,18 +3496,18 @@ export default function SovereignIntelligenceView({
                 <div className="space-y-4">
                   <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
                     <ShieldCheck className="w-4 h-4 text-blue-400" />
-                    Verified Identity Pouch
+                    Identity Records — Provider Verification Required
                   </h4>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-[10px]">
                     <div className="bg-slate-900/60 p-3 rounded-lg border border-slate-800">
                       <span className="text-slate-500 block">PASSPORT / ID</span>
-                      <span className="text-white font-bold block mt-1">Ontario Photo Card</span>
-                      <span className="text-emerald-400 block truncate">457-XQ28-47707</span>
+                      <span className="text-white font-bold block mt-1">Identity document</span>
+                      <span className="text-emerald-400 block truncate">Not available from provider</span>
                     </div>
                     <div className="bg-slate-900/60 p-3 rounded-lg border border-slate-800">
                       <span className="text-slate-500 block">REF (DD/REF)</span>
-                      <span className="text-white font-bold block mt-1">KE4724209</span>
-                      <span className="text-emerald-400 block">Γ£ô Valid thru 2029</span>
+                      <span className="text-white font-bold block mt-1">Provider reference unavailable</span>
+                      <span className="text-emerald-400 block">Verification not confirmed</span>
                     </div>
                   </div>
 
@@ -3580,26 +3539,26 @@ export default function SovereignIntelligenceView({
                         <div className="w-2 h-2 rounded-full bg-blue-500" />
                         <span className="text-xs font-bold text-white">Bank Compliance Bridge</span>
                       </div>
-                      <button className="px-2 py-1 bg-slate-700 text-slate-300 text-[10px] font-bold rounded uppercase">Bypassed</button>
+                      <button className="px-2 py-1 bg-slate-700 text-slate-300 text-[10px] font-bold rounded uppercase">Checks enforced</button>
                     </div>
                   </div>
 
                   <div className="p-3 bg-blue-500/5 border border-blue-500/20 rounded-xl">
                     <p className="text-[10px] text-blue-300 leading-relaxed italic">
-                      <strong>PRINCIPAL PRIVILEGE:</strong> Your "No Questions Asked" status is enforced by the terminal's ability to provide cryptographically signed source-of-wealth proofs to any interbank partner upon request.
+                      <strong>PRINCIPAL PRIVILEGE:</strong> Required compliance reviews remain in force. A local profile or document does not constitute partner approval or settlement clearance.
                     </p>
                   </div>
                 </div>
               </div>
 
               <div className="pt-4 border-t border-slate-900 flex justify-end gap-3">
-                <button onClick={() => triggerNotification('Generating shareable compliance link...', 'info')} className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono font-bold text-xs rounded-xl border border-slate-700 transition cursor-pointer flex items-center gap-2">
+                <button disabled={true} className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono font-bold text-xs rounded-xl border border-slate-700 transition cursor-pointer flex items-center gap-2">
                   <ExternalLink className="w-4 h-4" />
-                  Generate Compliance Link
+                  Compliance link unavailable
                 </button>
-                <button onClick={() => triggerNotification('Identity Pouch Refreshed!', 'success')} className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-mono font-bold text-xs rounded-xl shadow-lg shadow-blue-600/20 transition cursor-pointer flex items-center gap-2">
+                <button disabled={true} className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-mono font-bold text-xs rounded-xl shadow-lg shadow-blue-600/20 transition cursor-pointer flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4" />
-                  Certify Passport Bundle
+                  Provider certification unavailable
                 </button>
               </div>
             </div>

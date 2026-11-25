@@ -21,15 +21,18 @@ function validPair(value: string) {
 }
 
 // Live spot prices from Coinbase Exchange public market data.
-marketRouter.get('/prices', async (_req, res) => {
+marketRouter.get('/prices', async (req, res) => {
   try {
-    const symbols = ['BTC-USD', 'ETH-USD', 'SOL-USD', 'OP-USD', 'ARB-USD', 'POL-USD', 'USDC-USD'];
-    const entries = await Promise.all(symbols.map(async pair => {
-      const data = await providerGet(`/products/${pair}/ticker`);
-      return { symbol: pair.split('-')[0], price: Number(data.price), timestamp: data.time || null };
-    }));
-    const invalid = entries.some(entry => !Number.isFinite(entry.price) || entry.price <= 0);
-    if (invalid) throw new Error('Provider returned an invalid spot price.');
+    const supportedPairs = ['BTC-USD', 'ETH-USD', 'SOL-USD', 'OP-USD', 'ARB-USD', 'POL-USD', 'USDC-USD'];
+    const requestedPair = req.query.symbol ? validPair(String(req.query.symbol)) : null;
+    const symbols = requestedPair ? [requestedPair] : supportedPairs;
+    const settled = await Promise.allSettled(symbols.map(pair => providerGet(`/products/${pair}/ticker`).then(data => {
+      const price = Number(data.price);
+      if (!Number.isFinite(price) || price <= 0) throw new Error(`Invalid spot price for ${pair}`);
+      return { symbol: pair.split('-')[0], pair, price, timestamp: data.time || null };
+    })));
+    const entries = settled.filter(item => item.status === 'fulfilled').map(item => (item as PromiseFulfilledResult<any>).value);
+    if (!entries.length) throw new Error('Coinbase returned no valid spot quotes for the requested market.');
     return res.json({ success: true, source: 'Coinbase Exchange public API', timestamp: new Date().toISOString(), data: entries });
   } catch (error: any) {
     return res.status(503).json({ success: false, error: 'LIVE_MARKET_DATA_UNAVAILABLE', message: error?.message || 'Coinbase market data unavailable', data: [] });

@@ -1333,15 +1333,11 @@ export default function IntegrationsHub({
     }
   };
 
-  // Execute Cross-Exchange Rebalance Simulation
+  // Cross-exchange execution requires authenticated provider adapters and verified settlement.
   const handleExecuteTransferSimulation = () => {
-    if (!transferSimulationModal) return;
-    setIsExecutingSimulation(true);
-    setTimeout(() => {
-      setIsExecutingSimulation(false);
-      showToast(`Cross-Exchange Route: Dispatched ${transferSimulationModal.amount} ${transferSimulationModal.asset.canonicalSymbol} from ${transferSimulationModal.fromExchange.toUpperCase()} to ${transferSimulationModal.toExchange.toUpperCase()} with zero slippage!`, 'success');
-      setTransferSimulationModal(null);
-    }, 1000);
+    setIsExecutingSimulation(false);
+    setTransferSimulationModal(null);
+    showToast('Cross-exchange execution is unavailable until both provider adapters and settlement verification are connected. No transfer was submitted.', 'error');
   };
 
   // Fetch Available Integrations dynamically from backend API (/api/integrations/available)
@@ -2634,10 +2630,10 @@ export default function IntegrationsHub({
                               amount: holdingData.amount > 0 ? Number((holdingData.amount * 0.25).toFixed(4)) : (asset.canonicalSymbol === 'CAD' ? 100 : 0.05)
                             })}
                             className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold rounded-xl border border-indigo-200 transition-colors cursor-pointer flex items-center gap-1"
-                            title="Simulate Cross-Exchange Transfer"
+                            title="Live cross-exchange transfer adapter unavailable" disabled={true}
                           >
                             <ArrowLeftRight className="w-3.5 h-3.5 text-indigo-600" />
-                            <span>Transfer / Route</span>
+                            <span>Transfer unavailable</span>
                           </button>
                         </div>
                       </div>

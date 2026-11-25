@@ -1,8 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  TrendingUp, TrendingDown, ArrowUpRight, ArrowDownRight, 
-  Activity, Clock, ShieldCheck, ChevronDown, CheckCircle2, AlertCircle, RefreshCw, BarChart2
-} from 'lucide-react';
+import { Clock, BarChart2 } from 'lucide-react';
 import { OrderBook, TradeTapeItem, Candlestick, AdvancedOrder, Coin, Holding } from '../types';
 
 interface AdvancedTradeProps {
@@ -21,17 +18,15 @@ interface AdvancedTradeProps {
 }
 
 export default function AdvancedTrade({
-  coins,
   holdings,
   usdBalance,
-  onExecuteTrade,
   showToast
 }: AdvancedTradeProps) {
   const [selectedPair, setSelectedPair] = useState('BTC-USD');
   const [orderSide, setOrderSide] = useState<'BUY' | 'SELL'>('BUY');
   const [orderType, setOrderType] = useState<'MARKET' | 'LIMIT' | 'STOP_LIMIT'>('LIMIT');
-  const [limitPrice, setLimitPrice] = useState('64230.50');
-  const [orderSize, setOrderSize] = useState('0.05');
+  const [limitPrice, setLimitPrice] = useState('');
+  const [orderSize, setOrderSize] = useState('');
   const [sliderPercent, setSliderPercent] = useState(25);
   const [timeframe, setTimeframe] = useState<'1m' | '5m' | '15m' | '1h' | '1d'>('1h');
 
@@ -41,39 +36,49 @@ export default function AdvancedTrade({
   const [candles, setCandles] = useState<Candlestick[]>([]);
   const [activeOrders, setActiveOrders] = useState<AdvancedOrder[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [liveSpotPrice, setLiveSpotPrice] = useState<number | null>(null);
 
   const baseSymbol = (selectedPair || 'BTC-USD').split('-')[0] || 'BTC';
-  const DEFAULT_FALLBACK_COIN = { id: 'btc', symbol: 'BTC', name: 'Bitcoin', price: 64200, change24h: 2.4, volume24h: 1850000, marketCap: 1250000000, history1D: [63800, 64000, 64200], color: '#f7931a' } as Coin;
-  const activeCoin = coins.find((c) => c && c.symbol === baseSymbol) || coins[0] || DEFAULT_FALLBACK_COIN;
+  const activePrice = liveSpotPrice ?? 0;
+  // No authenticated exchange execution adapter is configured in this release.
+  const exchangeExecutionAvailable = false;
   const activeHolding = holdings.find((h) => h && h.symbol === baseSymbol);
 
   // Fetch Order Book, Trades, and Candles from backend API
   const fetchMarketData = async () => {
     try {
-      const [bookRes, tradeRes, candleRes, orderRes] = await Promise.all([
+      const token = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
+      const [priceRes, bookRes, tradeRes, candleRes, orderRes] = await Promise.all([
+        fetch(`/api/v1/prices?symbol=${selectedPair}`),
         fetch(`/api/v1/orderbook/${selectedPair}`),
         fetch(`/api/v1/trades/${selectedPair}`),
         fetch(`/api/v1/candles/${selectedPair}?timeframe=${timeframe}`),
-        fetch(`/api/v1/orders?symbol=${selectedPair}`)
+        fetch(`/api/v1/orders?symbol=${selectedPair}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
       ]);
 
+      if (priceRes.ok) {
+        const pricePayload = await priceRes.json();
+        const quote = Array.isArray(pricePayload.data) ? pricePayload.data.find((entry: any) => entry.symbol === baseSymbol) : null;
+        setLiveSpotPrice(quote && Number.isFinite(Number(quote.price)) && Number(quote.price) > 0 ? Number(quote.price) : null);
+      } else setLiveSpotPrice(null);
       if (bookRes.ok) {
         const d = await bookRes.json();
         setOrderBook(d.data);
-      }
+      } else setOrderBook(null);
       if (tradeRes.ok) {
         const d = await tradeRes.json();
         setTrades(d.data);
-      }
+      } else setTrades([]);
       if (candleRes.ok) {
         const d = await candleRes.json();
         setCandles(d.data);
-      }
+      } else setCandles([]);
       if (orderRes.ok) {
         const d = await orderRes.json();
-        setActiveOrders(d.data);
-      }
+        setActiveOrders(Array.isArray(d.data) ? d.data : []);
+      } else setActiveOrders([]);
     } catch (error) {
+      setLiveSpotPrice(null);
       setOrderBook(null);
       setTrades([]);
       setCandles([]);
@@ -83,15 +88,15 @@ export default function AdvancedTrade({
   };
 
   useEffect(() => {
-    setLimitPrice(activeCoin.price.toFixed(2));
+    setLimitPrice(activePrice > 0 ? activePrice.toFixed(2) : '');
     fetchMarketData();
-    const interval = setInterval(fetchMarketData, 3000);
+    const interval = setInterval(fetchMarketData, 15000);
     return () => clearInterval(interval);
-  }, [selectedPair, activeCoin.price]);
+  }, [selectedPair, timeframe, baseSymbol]);
 
   const handleSliderChange = (pct: number) => {
     setSliderPercent(pct);
-    const p = parseFloat(limitPrice) || activeCoin.price;
+    const p = parseFloat(limitPrice) || activePrice;
     if (orderSide === 'BUY') {
       const maxSpend = usdBalance * (pct / 100);
       const computedSize = maxSpend / p;
@@ -105,7 +110,7 @@ export default function AdvancedTrade({
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    const p = orderType === 'MARKET' ? activeCoin.price : parseFloat(limitPrice);
+    const p = orderType === 'MARKET' ? activePrice : parseFloat(limitPrice);
     const sz = parseFloat(orderSize);
 
     if (isNaN(p) || p <= 0 || isNaN(sz) || sz <= 0) {
@@ -129,9 +134,10 @@ export default function AdvancedTrade({
 
     try {
       // Call backend API
+      const token = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
       const res = await fetch('/api/v1/orders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({
           symbol: selectedPair,
           side: orderSide,
@@ -141,34 +147,42 @@ export default function AdvancedTrade({
         })
       });
 
-      if (res.ok) {
-        const json = await res.json();
-        setActiveOrders((prev) => [json.data, ...prev]);
+      if (!res.ok) {
+        const failure = await res.json().catch(() => ({}));
+        showToast(failure.message || failure.error || 'Exchange adapter unavailable. No order was submitted.', 'error');
+        return;
       }
+      const json = await res.json();
+      if (!json?.data?.id) {
+        showToast('Exchange returned no confirmed order ID. No local trade was recorded.', 'error');
+        return;
+      }
+      setActiveOrders((prev) => [json.data, ...prev]);
+      showToast('Exchange acknowledged the order. Fill and settlement remain unverified.', 'info');
     } catch (e) {
       console.error(e);
+      showToast('Exchange request failed. No local trade was recorded.', 'error');
     } finally {
       setIsSubmitting(false);
     }
-
-    // Execute through root balance state
-    onExecuteTrade(orderSide, {
-      symbol: baseSymbol,
-      amount: sz,
-      fiatAmount: fiatTotal
-    });
-
-    showToast(`Submitted ${orderType} ${orderSide} order for ${sz} ${baseSymbol} @ $${p.toFixed(2)}`, 'success');
   };
 
   const handleCancelOrder = async (orderId: string) => {
     try {
-      await fetch(`/api/v1/orders/${orderId}`, { method: 'DELETE' });
+      const token = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
+      const response = await fetch(`/api/v1/orders/${orderId}`, { method: 'DELETE', headers: token ? { Authorization: `Bearer ${token}` } : {} });
+      if (!response.ok) {
+        const failure = await response.json().catch(() => ({}));
+        showToast(failure.message || failure.error || 'Order cancellation was not confirmed.', 'error');
+        return;
+      }
     } catch (e) {
       console.error(e);
+      showToast('Cancellation failed. Local order status was not changed.', 'error');
+      return;
     }
     setActiveOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status: 'CANCELLED' } : o)));
-    showToast(`Order ${orderId.slice(0, 10)} cancelled`, 'info');
+    showToast(`Cancellation acknowledged for ${orderId.slice(0, 10)}.`, 'info');
   };
 
   return (
@@ -198,37 +212,28 @@ export default function AdvancedTrade({
           <div>
             <span className="text-xs text-slate-400 block">Spot Price</span>
             <span className="text-xl font-black font-mono tracking-tight">
-              ${activeCoin.price.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+              {activePrice > 0 ? `${activePrice.toLocaleString(undefined, { minimumFractionDigits: 2 })}` : 'Unavailable'}
             </span>
           </div>
 
           <div className="hidden md:block">
             <span className="text-xs text-slate-400 block">24h Change</span>
-            <span className={`text-sm font-bold font-mono flex items-center ${activeCoin.change24h >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-              {activeCoin.change24h >= 0 ? <TrendingUp className="w-3.5 h-3.5 mr-1" /> : <TrendingDown className="w-3.5 h-3.5 mr-1" />}
-              {activeCoin.change24h >= 0 ? '+' : ''}{activeCoin.change24h.toFixed(2)}%
-            </span>
+            <span className="text-sm font-mono text-slate-400">Unavailable</span>
           </div>
-
           <div className="hidden lg:block">
             <span className="text-xs text-slate-400 block">24h High / Low</span>
-            <span className="text-xs font-mono text-slate-300">
-              ${(activeCoin.price * 1.03).toFixed(2)} / ${(activeCoin.price * 0.97).toFixed(2)}
-            </span>
+            <span className="text-xs font-mono text-slate-400">Unavailable</span>
           </div>
-
           <div className="hidden xl:block">
             <span className="text-xs text-slate-400 block">24h Volume ({baseSymbol})</span>
-            <span className="text-xs font-mono text-slate-300">
-              {(activeCoin.volume24h / activeCoin.price).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-            </span>
+            <span className="text-xs font-mono text-slate-400">Unavailable</span>
           </div>
         </div>
 
         <div className="flex items-center space-x-2 text-xs font-semibold">
-          <span className="flex items-center text-emerald-400 bg-emerald-950/60 border border-emerald-800 px-2.5 py-1 rounded-lg">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse mr-1.5" />
-            Matching Engine Live (sub-1ms)
+          <span className="flex items-center text-amber-300 bg-amber-950/40 border border-amber-800 px-2.5 py-1 rounded-lg">
+            <span className="w-2 h-2 rounded-full bg-amber-400 mr-1.5" />
+            Exchange execution unavailable
           </span>
         </div>
       </div>
@@ -258,7 +263,7 @@ export default function AdvancedTrade({
               </div>
             </div>
 
-            {/* Simulated Candlesticks Canvas */}
+            {/* Candles are provider-sourced only; no synthetic chart values. */}
             <div className="h-72 w-full flex items-end justify-between gap-1 pt-6 pb-2 px-2 bg-slate-950 rounded-xl border border-slate-800/80 overflow-hidden relative">
               {/* Grid lines */}
               <div className="absolute inset-0 flex flex-col justify-between p-3 pointer-events-none opacity-10">
@@ -268,6 +273,7 @@ export default function AdvancedTrade({
                 <div className="w-full border-b border-white" />
               </div>
 
+              {candles.length === 0 && <div className="absolute inset-0 flex items-center justify-center text-sm text-slate-400">Live candle data unavailable</div>}
               {candles.map((candle, idx) => {
                 const isGreen = candle.close >= candle.open;
                 const heightPercent = Math.min(95, Math.max(10, ((candle.high - candle.low) / (candle.open * 0.03)) * 40));
@@ -292,15 +298,7 @@ export default function AdvancedTrade({
               })}
             </div>
 
-            {/* Depth Chart Indicator */}
-            <div className="mt-4 flex items-center justify-between text-xs text-slate-400 font-mono">
-              <span className="text-emerald-400 font-semibold">Total Bids: $1.84M (58%)</span>
-              <span className="text-red-400 font-semibold">Total Asks: $1.33M (42%)</span>
-            </div>
-            <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden flex mt-1.5">
-              <div className="bg-emerald-500 h-full w-[58%]" />
-              <div className="bg-red-500 h-full w-[42%]" />
-            </div>
+            <div className="mt-4 text-xs text-slate-400">Depth totals are unavailable until verified provider data is received.</div>
           </div>
 
           {/* Active Orders Table */}
@@ -376,7 +374,7 @@ export default function AdvancedTrade({
           <div className="bg-slate-900 rounded-2xl border border-slate-800 p-4 text-white shadow-sm font-mono text-xs">
             <div className="flex items-center justify-between pb-2 border-b border-slate-800">
               <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider font-sans">Level-2 Order Book</span>
-              <span className="text-[10px] text-slate-500">Spread: ${orderBook?.spread.toFixed(2) || '1.20'}</span>
+              <span className="text-[10px] text-slate-500">Spread: {orderBook ? `${orderBook.spread.toFixed(2)}` : 'Unavailable'}</span>
             </div>
 
             {/* Asks (Red) */}
@@ -396,7 +394,7 @@ export default function AdvancedTrade({
 
             {/* Spread Divider */}
             <div className="py-2 my-1 border-y border-slate-800 flex items-center justify-between text-xs bg-slate-950 px-2 rounded-lg">
-              <span className="font-bold text-white">${activeCoin.price.toFixed(2)}</span>
+              <span className="font-bold text-white">${activePrice.toFixed(2)}</span>
               <span className="text-[10px] text-emerald-400 font-bold">USD Mid</span>
             </div>
 
@@ -552,32 +550,32 @@ export default function AdvancedTrade({
                 <div className="flex justify-between text-gray-500">
                   <span>Est. Order Total:</span>
                   <span className="font-mono font-bold text-gray-900">
-                    ${((parseFloat(orderSize) || 0) * (orderType === 'MARKET' ? activeCoin.price : parseFloat(limitPrice) || 0)).toFixed(2)}
+                    ${((parseFloat(orderSize) || 0) * (orderType === 'MARKET' ? activePrice : parseFloat(limitPrice) || 0)).toFixed(2)}
                   </span>
                 </div>
                 <div className="flex justify-between text-gray-500 text-[11px]">
                   <span>Taker Fee (0.4%):</span>
                   <span className="font-mono">
-                    ${(((parseFloat(orderSize) || 0) * activeCoin.price) * 0.004).toFixed(2)}
+                    ${(((parseFloat(orderSize) || 0) * activePrice) * 0.004).toFixed(2)}
                   </span>
                 </div>
                 <div className="flex justify-between text-gray-500 text-[11px]">
                   <span>Routing:</span>
-                  <span className="text-gray-800 font-semibold">Coinbase Smart Router</span>
+                  <span className="text-amber-700 font-semibold">Unavailable — authenticated exchange adapter required</span>
                 </div>
               </div>
 
               {/* Submit Button */}
               <button
                 type="submit"
-                disabled={isSubmitting}
+                disabled={isSubmitting || !exchangeExecutionAvailable}
                 className={`w-full py-3 rounded-xl text-white font-bold text-xs uppercase tracking-wider cursor-pointer transition-all shadow-md ${
                   orderSide === 'BUY'
                     ? 'bg-green-600 hover:bg-green-700 active:scale-98'
                     : 'bg-red-600 hover:bg-red-700 active:scale-98'
                 }`}
               >
-                {isSubmitting ? 'Routing...' : `${orderSide} ${baseSymbol} NOW`}
+                {isSubmitting ? 'Submitting...' : 'Trading unavailable'}
               </button>
             </form>
           </div>

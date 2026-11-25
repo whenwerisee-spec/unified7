@@ -172,7 +172,7 @@ export default function WiseAccountOverview({
       setIsRefreshing(false);
       onBalanceRefresh?.();
     }
-  }, [showToast, onBalanceRefresh]);, [showToast, onBalanceRefresh]);
+  }, [showToast, onBalanceRefresh]);
 
   useEffect(() => {
     fetchLiveBalances(false);
@@ -457,11 +457,11 @@ export default function WiseAccountOverview({
         </div>
         <div className="flex items-center gap-3 text-[10px] text-slate-400 font-mono">
           <span>Source: <strong className="text-slate-200">{overviewData.source}</strong></span>
-          <span>Last WS Sync: <strong className="text-emerald-300">{wsLastUpdate || 'Live'}</strong></span>
+          <span>Last WS Sync: <strong className="text-emerald-300">{wsLastUpdate || 'Unavailable'}</strong></span>
         </div>
       </div>
 
-      {/* Intra-Wise Currency Conversion Simulator & Rate Preview */}
+      {/* Intra-Wise Conversion — Provider Quote Required */}
       <div className="bg-slate-50 border border-indigo-100 rounded-3xl p-5 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200/80">
           <div className="flex items-center gap-2">
@@ -472,17 +472,17 @@ export default function WiseAccountOverview({
               <h3 className="text-sm font-black text-slate-900 tracking-tight flex items-center gap-2">
                 Intra-Wise Currency Conversion Tool
                 <span className="text-[10px] font-mono font-bold bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-full border border-indigo-200">
-                  Live Mid-Market Rates
+                  Live Mid-Market Rate — Unavailable
                 </span>
               </h3>
               <p className="text-xs text-slate-500 font-medium">
-                Simulate and swap instant liquidity between your held Wise balance nodes.
+                A live Wise conversion quote and authenticated execution adapter are required. No local simulation is available.
               </p>
             </div>
           </div>
           <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold text-slate-500 bg-white px-2.5 py-1 rounded-xl border border-slate-200">
             <TrendingUp className="h-3 w-3 text-emerald-600" />
-            <span>0.35% Wise Transparent Fee</span>
+            <span>Fee quote unavailable</span>
           </div>
         </div>
 

@@ -237,134 +237,10 @@ export async function getBlockchainBalance(chain: ChainType, address: string): P
       return '0.0000';
     } 
     
-    if (chain === 'Solana') {
-      for (const rpcUrl of rpcs) {
-        try {
-          const resPromise = fetch(rpcUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              jsonrpc: '2.0',
-              id: 1,
-              method: 'getBalance',
-              params: [address]
-            })
-          });
-          const timeoutPromise = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('RPC Timeout')), 4000));
-          const res = await Promise.race([resPromise, timeoutPromise]);
-          if (!res.ok) continue;
-          const data = await res.json();
-          const lamports = data?.result?.value || 0;
-          return (lamports / 1e9).toFixed(4);
-        } catch (e) {
-          console.warn(`Solana RPC call failed on ${rpcUrl}, trying next...`);
-        }
-      }
-      return '0.0000';
-    }
+    // A signature list alone cannot prove transfer direction, amount, or destination.
+    // Return no transaction rows until full Solana transaction decoding is implemented.
 
-    if (chain === 'Bitcoin') {
-      const res = await fetch(`${CHAINS.Bitcoin.rpcUrl}/address/${address}`);
-      if (!res.ok) throw new Error('Bitcoin API error');
-      const data = await res.json();
-      const funded = data?.chain_stats?.funded_txo_sum || 0;
-      const spent = data?.chain_stats?.spent_txo_sum || 0;
-      const satoshis = funded - spent;
-      return (satoshis / 1e8).toFixed(6);
-    }
-    
-    return '0.00';
-  } catch (error) {
-    console.warn(`Error querying ${chain} balance for address ${address}, falling back:`, error);
-    return '0.0000';
-  }
-}
-
-/**
- * Fetch real transaction history for an address on-chain or through explorer APIs.
- */
-export async function fetchLiveTransactions(chain: ChainType, address: string): Promise<Partial<BlockchainTransaction>[]> {
-  if (!address || !validateAddress(chain, address)) return [];
-  try {
-    if (chain === 'Bitcoin') {
-      const res = await fetch(`${CHAINS.Bitcoin.rpcUrl}/address/${address}/txs`);
-      if (!res.ok) return [];
-      const txs = await res.json();
-      return txs.slice(0, 10).map((tx: any) => {
-        // compute direction and amount
-        let amountSat = 0;
-        let isReceive = true;
-        
-        // if any input is from our address, we sent it
-        const sentFromMe = tx.vin.some((input: any) => input.prevout?.scriptpubkey_address === address);
-        
-        if (sentFromMe) {
-          isReceive = false;
-          // Sum up outputs going to other addresses
-          const otherOutputs = tx.vout.filter((o: any) => o.scriptpubkey_address !== address);
-          amountSat = otherOutputs.reduce((acc: number, o: any) => acc + (o.value || 0), 0);
-        } else {
-          // Sum up outputs going to our address
-          const myOutputs = tx.vout.filter((o: any) => o.scriptpubkey_address === address);
-          amountSat = myOutputs.reduce((acc: number, o: any) => acc + (o.value || 0), 0);
-        }
-        
-        return {
-          txId: tx.txid,
-          hash: tx.txid,
-          chain: 'Bitcoin',
-          type: isReceive ? 'receive' : 'send',
-          fromAddress: tx.vin[0]?.prevout?.scriptpubkey_address || 'Unknown',
-          toAddress: tx.vout[0]?.scriptpubkey_address || address,
-          amount: (amountSat / 1e8).toFixed(6),
-          status: tx.status?.confirmed ? 'confirmed' : 'pending',
-          timestamp: tx.status?.block_time 
-            ? new Date(tx.status.block_time * 1000).toISOString() 
-            : new Date().toISOString()
-        };
-      });
-    }
-
-    if (chain === 'Solana') {
-      const rpcs = ALTERNATIVE_RPCS.Solana;
-      let signatures = [];
-      for (const rpcUrl of rpcs) {
-        try {
-          const res = await fetch(rpcUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              jsonrpc: '2.0',
-              id: 1,
-              method: 'getSignaturesForAddress',
-              params: [address, { limit: 5 }]
-            })
-          });
-          if (!res.ok) continue;
-          const data = await res.json();
-          signatures = data?.result || [];
-          break;
-        } catch (e) {
-          console.warn(`fetchLiveTransactions Solana failed on RPC ${rpcUrl}:`, e);
-        }
-      }
-      return signatures.map((sig: any) => ({
-        txId: sig.signature,
-        hash: sig.signature,
-        chain: 'Solana',
-        type: 'send', // Default fallback representation
-        fromAddress: address,
-        toAddress: 'External Destination',
-        amount: '0.00',
-        status: sig.err ? 'failed' : 'confirmed',
-        timestamp: sig.blockTime ? new Date(sig.blockTime * 1000).toISOString() : new Date().toISOString()
-      }));
-    }
-
-    // EVM: Since querying full ledger history requires custom keys (Etherscan, etc.),
-    // we return standard formatted placeholders or query logs for native transfers.
-    // We will provide real-time mock-free custom list based on user transactions stored in Firestore,
-    // combined with on-chain polling.
+    // EVM history requires an explorer/indexer adapter. No placeholder rows are returned.
     return [];
   } catch (error) {
     console.warn(`Error querying transactions for ${chain}:`, error);
@@ -385,7 +261,8 @@ export async function estimateNetworkFee(chain: ChainType): Promise<{ fee: strin
           const chainId = CHAIN_IDS[chain];
           const provider = new ethers.JsonRpcProvider(rpcUrl, chainId, { staticNetwork: true });
           const feeData = await provider.getFeeData();
-          const gasPrice = feeData.gasPrice || ethers.parseUnits('20', 'gwei');
+          const gasPrice = feeData.gasPrice || feeData.maxFeePerGas;
+          if (!gasPrice || gasPrice <= 0n) throw new Error('RPC returned no usable gas price.');
           const standardGasLimit = 21000n; // Simple transfer
           const totalFeeWei = gasPrice * standardGasLimit;
           return {
@@ -396,21 +273,15 @@ export async function estimateNetworkFee(chain: ChainType): Promise<{ fee: strin
           console.warn(`Fee estimation failed on RPC ${rpcUrl}, trying next...`);
         }
       }
-      const fallbackFees: Record<string, string> = {
-        Ethereum: '0.003500',
-        Polygon: '0.015000',
-        Base: '0.000150',
-        'BNB Chain': '0.000500'
-      };
-      return { fee: fallbackFees[chain] || '0.001', symbol: config.symbol };
+      return { fee: 'UNAVAILABLE', symbol: config.symbol };
     } else if (chain === 'Solana') {
-      return { fee: '0.000005', symbol: 'SOL' }; // Static standard fee
+      return { fee: 'UNAVAILABLE', symbol: 'SOL' };
     } else {
-      return { fee: '0.0001', symbol: 'BTC' }; // Static standard fee
+      return { fee: 'UNAVAILABLE', symbol: 'BTC' };
     }
   } catch (error) {
     console.warn(`Error estimating fee for ${chain}:`, error);
-    return { fee: '0.001', symbol: CHAINS[chain].symbol };
+    return { fee: 'UNAVAILABLE', symbol: CHAINS[chain].symbol };
   }
 }
 

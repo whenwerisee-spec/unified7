@@ -31,6 +31,8 @@ jobs:
         run: npm ci --ignore-scripts
       - name: TypeScript validation
         run: npm run lint
+      - name: Secrets inventory metadata regression test
+        run: npm run test:secrets-inventory
       - name: Unified multi-chain asset observation regression suite
         run: npm run test:asset-observations
       - name: Production client and server build

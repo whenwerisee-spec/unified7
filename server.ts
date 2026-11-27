@@ -52,7 +52,7 @@ import { recordLoginAttempt, isAccountLocked, getAccountLockStatus, clearLoginAt
 import { initializeLogger, getLogger, logSecurityEvent, logTransactionEvent, logSystemEvent, logProviderEvent, logDatabaseEvent } from './src/lib/logger.js';
 import { resolveTokenInfo } from './src/lib/token-network-gas.js';
 import { getResilientProvider } from './src/lib/rpc-fallback.js';
-import { secretsManager } from './src/lib/secrets-manager.js';
+import { secretsManager, SECRET_KEY_REGISTRY } from './src/lib/secrets-manager.js';
 import { processIncomingInteracAutodeposit } from './src/lib/interac-webhook-engine.js';
 import { evaluateTreasuryAutopilotRules } from './src/lib/treasury-autopilot.js';
 import { generateAppleWalletPassStructure } from './src/lib/apple-wallet-pass.js';
@@ -14263,27 +14263,41 @@ async function startServer() {
   // SECRETS MANAGER & SERVERLESS EMAIL ENGINE ROUTES
   // ═══════════════════════════════════════════════════════════════════
 
-  // GET /api/secrets/inventory — Returns masked secrets metadata
-  app.get('/api/secrets/inventory', requireAuth, async (req: any, res: any) => {
+  // GET /api/secrets/inventory — Admin-only metadata; never returns secret values.
+  app.get('/api/secrets/inventory', requireAuth, requireMfa, async (req: any, res: any) => {
+    if (!isAdminRequest(req)) {
+      return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED', message: 'Secret inventory is restricted to administrators.' });
+    }
     try {
       const inventory = await secretsManager.getSecretsInventory();
+      res.setHeader('Cache-Control', 'private, no-store');
       return res.json({ success: true, secrets: inventory, timestamp: new Date().toISOString() });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'SECRETS_INVENTORY_ERROR', message: e.message });
+    } catch {
+      return res.status(500).json({ error: 'SECRETS_INVENTORY_ERROR', message: 'Unable to load secret metadata.' });
     }
   });
 
-  // POST /api/secrets/override — Update/override secret in memory
+  // POST /api/secrets/override — Admin-only, process-memory override; not durable storage.
   app.post('/api/secrets/override', requireAuth, requireMfa, async (req: any, res: any) => {
+    if (!isAdminRequest(req)) {
+      return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED', message: 'Secret changes are restricted to administrators.' });
+    }
     try {
-      const { key, value } = req.body;
-      if (!key || value === undefined) {
-        return res.status(400).json({ error: 'KEY_VALUE_REQUIRED', message: 'key and value are required.' });
+      const { key, value } = req.body || {};
+      if (typeof key !== 'string' || value === undefined || value === null) {
+        return res.status(400).json({ error: 'KEY_VALUE_REQUIRED', message: 'A registered key and value are required.' });
       }
-      secretsManager.setSecretInMemory(key, String(value));
-      return res.json({ success: true, key, message: `Secret ${key} updated successfully in Secrets Manager.` });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'SECRET_OVERRIDE_ERROR', message: e.message });
+      if (!(SECRET_KEY_REGISTRY as readonly string[]).includes(key)) {
+        return res.status(400).json({ error: 'UNKNOWN_SECRET_KEY', message: 'The requested key is not in the approved secret registry.' });
+      }
+      const secretValue = String(value);
+      if (!secretValue.trim() || secretValue.length > 16384) {
+        return res.status(400).json({ error: 'INVALID_SECRET_VALUE', message: 'Secret value must be non-empty and no larger than 16 KiB.' });
+      }
+      secretsManager.setSecretInMemory(key, secretValue);
+      return res.json({ success: true, key, persistence: 'process_memory_only', message: `Secret ${key} updated in process memory only; this does not persist to Google Secret Manager or survive a restart.` });
+    } catch {
+      return res.status(500).json({ error: 'SECRET_OVERRIDE_ERROR', message: 'Unable to apply the in-memory secret override.' });
     }
   });
 

@@ -180,23 +180,16 @@ function buildCoinFromLive(symbol: string, usd: number, popularity: number, name
   };
 }
 
-const PUBLISHED_BTC_BALANCE = 1280.50;
+// These are empty-state values, not claims about owned assets.
+// Preserve saved holdings, but never inject a published/sample balance into them.
+const PUBLISHED_BTC_BALANCE = 0;
 const PUBLISHED_BTC_ADDRESS = (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '';
-const DEFAULT_USD_BALANCE = 1791100.00;
+const DEFAULT_USD_BALANCE = 0;
 
 const DEFAULT_HOLDINGS: Holding[] = [];
 
 function mergePublishedBitcoinHolding(holdings: Holding[]): Holding[] {
-  const next = [...(holdings || [])];
-  const btcIdx = next.findIndex(h => h.symbol === 'BTC');
-  if (btcIdx > -1) {
-    if (next[btcIdx].amount < PUBLISHED_BTC_BALANCE) {
-      next[btcIdx] = { ...next[btcIdx], amount: PUBLISHED_BTC_BALANCE };
-    }
-  } else {
-    next.push({ symbol: 'BTC', amount: PUBLISHED_BTC_BALANCE, avgBuyPrice: 28500 });
-  }
-  return next;
+  return [...(holdings || [])];
 }
 
 const DEFAULT_COIN_LIST: Coin[] = [

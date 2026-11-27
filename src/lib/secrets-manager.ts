@@ -7,10 +7,9 @@ import { SecretManagerServiceClient } from '@google-cloud/secret-manager';
 
 export interface SecretMetadata {
   name: string;
-  source: 'gcp_secret_manager' | 'local_encrypted_vault' | 'environment' | 'missing';
+  source: 'gcp_secret_manager' | 'in_memory_override' | 'environment' | 'missing';
   lastRefreshedAt: string;
-  isMasked: boolean;
-  valuePreview?: string;
+  isConfigured: boolean;
 }
 
 class SovereignSecretsManager {
@@ -172,7 +171,7 @@ class SovereignSecretsManager {
    * Manually sets or overrides a secret in the in-memory cache and environment.
    */
   setSecretInMemory(key: string, value: string): void {
-    this.cache.set(key, { value, fetchedAt: Date.now(), source: 'local_encrypted_vault' });
+    this.cache.set(key, { value, fetchedAt: Date.now(), source: 'in_memory_override' });
     process.env[key] = value;
   }
 
@@ -186,18 +185,31 @@ class SovereignSecretsManager {
   }
 
   /**
-   * Returns list of configured production secret keys, their sources, and masked previews.
+   * Returns metadata only. Does not initialize all operational secrets or hydrate
+   * signer credentials into process.env as a side effect of viewing the inventory.
    */
   async getSecretsInventory(): Promise<SecretMetadata[]> {
-    await this.initializeOnStartup();
-
     const knownKeys = [
+      'SOVEREIGN_ENCRYPTION_KEY',
+      'JWT_SECRET',
+      'SOVEREIGN_ADMIN_EMAILS',
+      'SOVEREIGN_SECRET_MANAGER_PROJECT_ID',
+      'GCP_PROJECT_ID',
+      'GOOGLE_CLOUD_PROJECT',
+      'GCP_WORKLOAD_IDENTITY_PROVIDER',
+      'GOOGLE_CLOUD_USE_ADC',
+      'GOOGLE_APPLICATION_CREDENTIALS_JSON',
+      'GCP_SERVICE_ACCOUNT_JSON',
       'SOVEREIGN_DB_ENCRYPTION_KEY',
       'MARSHALL_WALLET_PRIVATE_KEY',
       'MAILERSEND_API_KEY',
       'SMTP_PASS',
       'WISE_API_TOKEN',
       'STRIPE_SECRET_KEY',
+      'COINBASE_API_KEY_ID',
+      'COINBASE_API_SECRET_RAW',
+      'KRAKEN_API_KEY',
+      'KRAKEN_API_SECRET',
       'TWILIO_AUTH_TOKEN',
       'PLAID_SECRET',
       'FEDNOW_MTLS_CERTIFICATE_B64',
@@ -209,23 +221,29 @@ class SovereignSecretsManager {
       'SERVERLESS_EMAIL_API_KEY',
       'DEALROOM_WEBHOOK_SECRET',
       'NITRO_ENCLAVE_ROLE_ARN',
-      'FINTRAC_LVTR_REPORTING_SECRET'
+      'FINTRAC_LVTR_REPORTING_SECRET',
+      'RUNNER_CONTROL_TOKEN',
+      'RUNNER_GITHUB_TOKEN',
+      'EVM_RPC_URL_1',
+      'EVM_RPC_URL_10',
+      'EVM_RPC_URL_56',
+      'EVM_RPC_URL_137',
+      'EVM_RPC_URL_42161',
+      'EVM_RPC_URL_8453',
+      'SOLANA_RPC_URL'
     ];
 
-    const inventory: SecretMetadata[] = [];
-    for (const key of knownKeys) {
-      const val = await this.getSecret(key);
+    // Inventory is metadata-only: never return secret values or masked prefixes/suffixes.
+    return Promise.all(knownKeys.map(async (key): Promise<SecretMetadata> => {
+      const value = await this.getSecret(key);
       const cached = this.cache.get(key);
-      inventory.push({
+      return {
         name: key,
-        source: cached?.source || (val ? 'environment' : 'missing'),
-        lastRefreshedAt: new Date(cached?.fetchedAt || Date.now()).toISOString(),
-        isMasked: Boolean(val && val.length > 0),
-        valuePreview: val ? this.maskSecret(val) : 'NOT_CONFIGURED'
-      });
-    }
-
-    return inventory;
+        source: cached?.source || (value ? 'environment' : 'missing'),
+        lastRefreshedAt: cached ? new Date(cached.fetchedAt).toISOString() : '',
+        isConfigured: Boolean(value)
+      };
+    }));
   }
 }
 

@@ -3,91 +3,84 @@ import { ethers } from 'ethers';
 import { usePortfolioStore } from '../store/portfolio-store';
 
 /**
- * Hook to continuously or periodically poll on-chain balances from active providers
- * (e.g. window.ethereum / EIP-1193) and pump raw balances into the centralized usePortfolioStore.
+ * Read-only wallet portfolio sync.
+ * Reads only the wallet explicitly connected or selected in the UI.
+ * Token contracts are queried only on the chain they belong to.
  */
 export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
   const syncBalances = usePortfolioStore((state) => state.syncBalances);
   const setSyncing = usePortfolioStore((state) => state.setSyncing);
   const activeAddresses = usePortfolioStore((state) => state.activeAddresses);
-  const rawHoldings = usePortfolioStore((state) => state.rawHoldings);
   const bootFromLocalDiskCache = usePortfolioStore((state) => state.bootFromLocalDiskCache);
-  
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // SWR Instant Local Disk Cache Hydration
   useEffect(() => {
-    bootFromLocalDiskCache();
+    void bootFromLocalDiskCache();
   }, [bootFromLocalDiskCache]);
 
   const fetchLiveBalances = useCallback(async () => {
-    if (typeof window === 'undefined' || !(window as any).ethereum) {
+    const ethereum = typeof window !== 'undefined' ? (window as any).ethereum : undefined;
+    const target = activeAddresses.connectedWallet || activeAddresses.selectedVault;
+    if (!ethereum || !target || !ethers.isAddress(target)) {
+      setSyncing(false);
       return;
     }
 
+    setSyncing(true);
     try {
-      setSyncing(true);
-      const provider = new ethers.BrowserProvider((window as any).ethereum);
+      const provider = new ethers.BrowserProvider(ethereum);
+      const network = await provider.getNetwork();
+      const address = ethers.getAddress(target);
+      const nativeBalance = await provider.getBalance(address);
+      const nativeAmount = Number(ethers.formatEther(nativeBalance));
+      const observations: Record<string, { amount: number; depositAddress: string }> = {};
 
-      const targetAddress = activeAddresses.connectedWallet || activeAddresses.selectedVault || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e';
-      if (targetAddress && ethers.isAddress(targetAddress)) {
-        const bal = await provider.getBalance(targetAddress);
-        const ethFormatted = parseFloat(ethers.formatEther(bal));
-
-        const ERC20_ABI = [
-          'function balanceOf(address account) view returns (uint256)',
-          'function decimals() view returns (uint8)'
-        ];
-
-        const tokensToSync = [
-          { symbol: 'USDC', address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48' },
-          { symbol: 'USDF', address: '0x32F7159c940E20D5aD0C92233f001716962A562B' }, // USDF Placeholder
-          { symbol: 'XAUT', address: '0x68749665e9333944b33c378e9060000000000000' } // XAUT Placeholder
-        ];
-
-        const tokenResults: Record<string, { amount: number; depositAddress: string }> = {
-          ETH: {
-            amount: ethFormatted,
-            depositAddress: targetAddress
-          }
-        };
-
-        for (const token of tokensToSync) {
-          try {
-            const contract = new ethers.Contract(token.address, ERC20_ABI, provider);
-            const [balance, decimals] = await Promise.all([
-              contract.balanceOf(targetAddress),
-              contract.decimals()
-            ]);
-            tokenResults[token.symbol] = {
-              amount: parseFloat(ethers.formatUnits(balance, decimals)),
-              depositAddress: targetAddress
-            };
-          } catch (e) {
-            // Silently skip if token contract check fails
-          }
-        }
-
-        // Sync into unified store
-        syncBalances(tokenResults);
+      if (Number.isFinite(nativeAmount)) {
+        const nativeSymbol = network.chainId === 1n ? 'ETH' : `NATIVE_${network.chainId.toString()}`;
+        observations[nativeSymbol] = { amount: nativeAmount, depositAddress: address };
       }
-    } catch (err) {
-      console.warn('Silent live portfolio balance sync skip:', err);
+
+      // USDC is queried only on Ethereum mainnet. Never query placeholder contracts.
+      if (network.chainId === 1n) {
+        const usdc = new ethers.Contract(
+          '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+          [
+            'function balanceOf(address account) view returns (uint256)',
+            'function decimals() view returns (uint8)'
+          ],
+          provider
+        );
+        try {
+          const [balance, decimals] = await Promise.all([
+            usdc.balanceOf(address),
+            usdc.decimals()
+          ]);
+          const amount = Number(ethers.formatUnits(balance, decimals));
+          if (Number.isFinite(amount)) {
+            observations.USDC = { amount, depositAddress: address };
+          }
+        } catch (error) {
+          console.warn('[PortfolioSync] USDC read unavailable:', error);
+        }
+      }
+
+      if (Object.keys(observations).length > 0) {
+        syncBalances(observations);
+      }
+    } catch (error) {
+      console.warn('[PortfolioSync] Read-only wallet sync unavailable:', error);
     } finally {
       setSyncing(false);
     }
   }, [activeAddresses.connectedWallet, activeAddresses.selectedVault, setSyncing, syncBalances]);
 
   useEffect(() => {
-    fetchLiveBalances();
-
-    timerRef.current = setInterval(fetchLiveBalances, pollIntervalMs);
+    void fetchLiveBalances();
+    timerRef.current = setInterval(() => void fetchLiveBalances(), pollIntervalMs);
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
   }, [fetchLiveBalances, pollIntervalMs]);
 
-  return {
-    refetchNow: fetchLiveBalances
-  };
+  return { refetchNow: fetchLiveBalances };
 }

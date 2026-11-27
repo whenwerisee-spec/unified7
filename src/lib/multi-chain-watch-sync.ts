@@ -66,6 +66,13 @@ const ERC20_ABI = [
   'function decimals() view returns (uint8)',
 ];
 
+/** Empty by default: historical/imported addresses are not proof of wallet control. */
+export function emptyEvmWatchTargets(): Record<EvmChainId, EvmWatchTarget[]> {
+  const result = {} as Record<EvmChainId, EvmWatchTarget[]>;
+  for (const chainId of Object.keys(CHAINS).map(Number) as EvmChainId[]) result[chainId] = [];
+  return result;
+}
+
 function evmAddress(id: string): string | undefined {
   const entry = GITHUB_REAL_ADDRESSES.find((item) => item.id === id);
   return entry && isAddress(entry.address) ? entry.address : undefined;
@@ -162,7 +169,7 @@ function formatUnits(raw: bigint, decimals: number): string {
 }
 
 /**
- * Scans all supported imported watch addresses. RPC URLs are deployment secrets/config,
+ * Scans only explicitly supplied wallet watch targets; the default target set is empty. RPC URLs are deployment secrets/config,
  * never bundled into client code. Missing or failed RPCs remain explicit and never imply 0.
  */
 export function buildEvmWatchTargetsFromUserWallets(wallets: Array<{ id?: string; publicAddressEthereum?: string; public_address_ethereum?: string }>): Record<EvmChainId, EvmWatchTarget[]> {
@@ -217,7 +224,7 @@ export function mergeEvmWatchTargets(
   return merged;
 }
 
-export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, EvmWatchTarget[]> = buildEvmWatchTargets()): Promise<EvmChainScanResult[]> {
+export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, EvmWatchTarget[]> = emptyEvmWatchTargets()): Promise<EvmChainScanResult[]> {
   const tokens = loadTokenConfig();
 
   return Promise.all((Object.keys(CHAINS).map(Number) as EvmChainId[]).map(async (chainId) => {

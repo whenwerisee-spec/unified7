@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, loadTokenConfig, mergeEvmWatchTargets } from '../src/lib/multi-chain-watch-sync';
+import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, emptyEvmWatchTargets, loadTokenConfig, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync';
 
 const priorTokenConfig = process.env.EVM_WATCH_TOKENS_JSON;
 delete process.env.EVM_WATCH_TOKENS_JSON;
@@ -12,6 +12,18 @@ assert.deepEqual(tokens, [{
 }], 'Canonical Ethereum USDC proxy is included by default without requiring a deployment env var.');
 assert.equal(tokens.filter((token) => token.chainId === 1 && token.address.toLowerCase() === '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48').length, 1,
   'Ethereum USDC proxy must be scanned once, not duplicated as its implementation.');
+
+const safeDefaultTargets = emptyEvmWatchTargets();
+assert.deepEqual(
+  Object.fromEntries(Object.entries(safeDefaultTargets).map(([chain, rows]) => [chain, rows.length])),
+  { '1': 0, '10': 0, '56': 0, '137': 0, '8453': 0, '42161': 0 },
+  'Production scanner default must not treat historical imported addresses as owned wallets.',
+);
+
+const defaultScan = await scanConfiguredEvmWatchlist();
+assert.ok(defaultScan.every((chain) => chain.status === 'NOT_CONFIGURED' &&
+  chain.errors.some((error) => error.code === 'NO_WATCH_TARGETS')),
+'Calling the production scanner without explicit wallet targets must not scan imported addresses.');
 
 const targets = buildEvmWatchTargets();
 assert.deepEqual(
@@ -62,4 +74,4 @@ assert.deepEqual(
   { '1': 0, '10': 0, '56': 0, '137': 0, '8453': 0, '42161': 0 },
   'No authenticated user wallet records must never fall back to global imported addresses',
 );
-console.log('PASS: EVM watchlist maps U6 chain records and isolates authenticated user wallet records without asserting ownership.');
+console.log('PASS: EVM watchlist keeps historical imports separate and defaults live scans to authenticated wallet records only.');

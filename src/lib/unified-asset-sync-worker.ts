@@ -5,13 +5,14 @@
  */
 import { saveEncryptedUnifiedAssetSnapshots } from './unified-asset-snapshot-store';
 import { db } from '../db/ledger';
-import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from './multi-chain-watch-sync';
+import { buildEvmWatchTargetsFromUserWallets, scanConfiguredEvmWatchlist } from './multi-chain-watch-sync';
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from './bitcoin-utxo-audit';
 import { scanSolanaWallet } from './solana-wallet-scan';
 import { getSortedEndpointsForChain } from './rpc-fallback';
 import { fetchWiseLiveBalances } from './wise-live-integration';
 import { buildUnifiedAssetSnapshot } from './unified-asset-registry';
 import { enrichAssetPrices } from './unified-asset-pricing';
+import { secretsManager } from './secrets-manager';
 
 let running = false;
 let timer: ReturnType<typeof setInterval> | null = null;
@@ -20,6 +21,19 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
   if (running) throw new Error('UNIFIED_ASSET_SYNC_ALREADY_RUNNING');
   running = true;
   try {
+    // Resolve only read-only chain RPC endpoints from the existing Secrets Manager.
+    // Never hydrate signer or transaction credentials in this worker.
+    const rpcSecretKeys = [
+      'EVM_RPC_URL_1', 'EVM_RPC_URL_10', 'EVM_RPC_URL_56',
+      'EVM_RPC_URL_137', 'EVM_RPC_URL_42161', 'EVM_RPC_URL_8453',
+      'SOLANA_RPC_URL'
+    ];
+    await Promise.all(rpcSecretKeys.map(async (key) => {
+      if (process.env[key]) return;
+      const value = await secretsManager.getSecret(key);
+      if (value) process.env[key] = value;
+    }));
+
     const wallets = db.execute('SELECT * FROM wallets') as Array<Record<string, any>>;
     const users = db.execute('SELECT * FROM users') as Array<Record<string, any>>;
     const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
@@ -27,12 +41,6 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
     const wiseOwner = users.find((user) =>
       (ownerUserId && String(user.id || '') === ownerUserId) ||
       (ownerEmail && String(user.email || '').trim().toLowerCase() === ownerEmail)
-    );
-    const assetOwnerUserId = String(process.env.UNIFIED_ASSET_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
-    const assetOwnerEmail = String(process.env.UNIFIED_ASSET_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
-    const assetOwner = users.find((user) =>
-      (assetOwnerUserId && String(user.id || '') === assetOwnerUserId) ||
-      (assetOwnerEmail && String(user.email || '').trim().toLowerCase() === assetOwnerEmail)
     );
     let wiseProviderBalances: Array<{ provider: string; profileType: string; currency: string; amount: number; observedAt: string }> = [];
     if (wiseOwner) {
@@ -57,7 +65,6 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
       byUser.set(userId, rows);
     }
     if (wiseOwner && !byUser.has(String(wiseOwner.id))) byUser.set(String(wiseOwner.id), []);
-    if (assetOwner && !byUser.has(String(assetOwner.id))) byUser.set(String(assetOwner.id), []);
     const snapshots: Record<string, unknown> = {};
     let observationCount = 0;
     for (const [userId, rows] of byUser) {
@@ -65,9 +72,8 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
         id: String(wallet.id || ''),
         publicAddressEthereum: String(wallet.publicAddressEthereum || wallet.public_address_ethereum || '')
       })));
-      const evmTargets = assetOwner && userId === String(assetOwner.id)
-        ? mergeEvmWatchTargets(buildEvmWatchTargets(), userEvmTargets)
-        : userEvmTargets;
+      // Only addresses explicitly attached to this user's wallet records are scanned.
+      const evmTargets = userEvmTargets;
       const evmScans = await scanConfiguredEvmWatchlist(evmTargets);
       const bitcoinAudits = await Promise.all(rows.map(async (wallet) => {
         const address = String(wallet.publicAddressBitcoin || wallet.public_address_bitcoin || '').trim();

@@ -1642,46 +1642,13 @@ export default function IntegrationsHub({
     }
   };
 
-  // Live Test In-App Handshake & Diagnostics
+  // Provider diagnostics must call a real server-side adapter. Never simulate a successful handshake.
   const handleRunAppLiveTest = (app: AppMarketplaceItem) => {
-    setIsTesting(true);
-    setTestResultLog(null);
-
-    setTimeout(() => {
-      setIsTesting(false);
-      let resultMessage = '';
-
-      if (app.id === 'app-plaid') {
-        resultMessage = `[Plaid Live Sync] 200 OK — Connected to JPMorgan Chase, Wells Fargo & RBC nodes. Available balances synced. Micro-deposit authorization active.`;
-        showToast('Plaid accounts & balances verified!', 'success');
-      } else if (app.id === 'app-stripe') {
-        resultMessage = `[Stripe Webhook Ping] 200 OK — PaymentIntent 'pi_3Pq9...succeeded' verified ($250.00 USD). Ledger credits confirmed.`;
-        showToast('Stripe card & payout gateway verified!', 'success');
-      } else if (app.id === 'app-moonpay' || app.id === 'app-transak' || app.id === 'app-ramp-network') {
-        resultMessage = `[${app.name} On-Ramp] 200 OK — Instant buy/sell widget initialized. Fiat-to-crypto liquidity pipeline operational. Zero chargeback verified.`;
-        showToast(`${app.name} on-ramp pipeline active!`, 'success');
-      } else if (app.id === 'app-wise') {
-        resultMessage = `[Wise Borderless Bank] 200 OK — Synced USD ($1,850.00), CAD ($2,400.00), EUR (€1,120.00). Mid-market FX rate locked.`;
-        showToast('Wise multi-currency accounts synced!', 'success');
-      } else if (app.id === 'app-copilot' || app.id === 'app-aistudio') {
-        resultMessage = `[AI Autonomous Engine] 200 OK — Multimodal reasoning online. Examined ledger balances & ${transactions.length} transactions with 0 discrepancies.`;
-        showToast('AI agent verified in-app authority!', 'success');
-      } else if (app.id === 'app-replit' || app.id === 'app-vercel' || app.id === 'app-supabase') {
-        resultMessage = `[${app.name} Cloud Platform] 200 OK — Build environment & webhook subscriptions active. Latency: 28ms.`;
-        showToast(`${app.name} dev platform connected!`, 'success');
-      } else if (app.id === 'app-github' || app.id === 'app-gitlab' || app.id === 'app-linear') {
-        resultMessage = `[VCS & Workflow] 200 OK — Continuous deployment pipeline verified. Automated unit tests passing.`;
-        showToast(`${app.name} repository synced!`, 'success');
-      } else if (app.id === 'app-quickbooks' || app.id === 'app-xero') {
-        resultMessage = `[Accounting GAAP Sync] 200 OK — Exported general ledger journal entries. Form 1099-DA tax records balanced.`;
-        showToast(`${app.name} ledger sync complete!`, 'success');
-      } else {
-        resultMessage = `[${app.name} Endpoint] 200 OK — Latency 34ms. Health status: Optimal. Encrypted payload broadcast confirmed.`;
-        showToast(`${app.name} live ping successful!`, 'success');
-      }
-
-      setTestResultLog(resultMessage);
-    }, 900);
+    setIsTesting(false);
+    setTestResultLog(
+      `[${app.name}] NOT VERIFIED — this screen has no authenticated live diagnostic adapter for this provider. No provider request, balance sync, webhook validation, ledger reconciliation, or money movement was performed.`
+    );
+    showToast(`${app.name}: live verification is not connected`, 'info');
   };
 
   // Add Custom Integration Form Submit

@@ -374,13 +374,13 @@ export default function AddressHub({
                         <button
                           onClick={() => {
                             localStorage.setItem('cb_marshall_address_override', addr.address);
-                            showToast(`Successfully promoted ${addr.label} (${addr.address}) to Main Signer Authority.`, 'success');
+                            showToast(`Selected ${addr.label} for address display. Signing authority is not verified by this selection.`, 'info');
                             window.location.reload();
                           }}
                           className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-[#0052FF] font-bold text-[11px] rounded-lg cursor-pointer border border-blue-100"
-                          title="Promote to Main Signer Authority"
+                          title="Select address for display"
                         >
-                          Promote
+                          Select
                         </button>
                         <button
                           onClick={() => handleDeleteAddress(addr.id, addr.label)}

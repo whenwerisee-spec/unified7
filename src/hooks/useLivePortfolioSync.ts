@@ -10,7 +10,6 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
   const syncBalances = usePortfolioStore((state) => state.syncBalances);
   const setSyncing = usePortfolioStore((state) => state.setSyncing);
   const activeAddresses = usePortfolioStore((state) => state.activeAddresses);
-  const rawHoldings = usePortfolioStore((state) => state.rawHoldings);
   const bootFromLocalDiskCache = usePortfolioStore((state) => state.bootFromLocalDiskCache);
   
   const timerRef = useRef<NodeJS.Timeout | null>(null);
@@ -29,7 +28,9 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
       setSyncing(true);
       const provider = new ethers.BrowserProvider((window as any).ethereum);
 
-      const targetAddress = activeAddresses.connectedWallet || activeAddresses.selectedVault || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e';
+      // Only observe an explicitly selected/connected address or an explicitly configured public address.
+      // Never silently scan a baked-in address: it may belong to an unrelated third party.
+      const targetAddress = activeAddresses.connectedWallet || activeAddresses.selectedVault || (import.meta as any).env?.VITE_MARSHALL_ADDRESS;
       if (targetAddress && ethers.isAddress(targetAddress)) {
         const bal = await provider.getBalance(targetAddress);
         const ethFormatted = parseFloat(ethers.formatEther(bal));

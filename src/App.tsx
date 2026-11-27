@@ -2273,6 +2273,17 @@ export default function App() {
     let txHash = '';
 
     if (type === 'SEND') {
+      // Current generic transfer adapter supports only native ETH on Ethereum and BTC.
+      // Fail closed for ERC-20 and other chains instead of accidentally sending ETH.
+      if (symbol !== 'BTC' && symbol !== 'ETH') {
+        showToast(`Sending ${symbol} is disabled until its network-specific adapter is verified.`, 'error');
+        return false;
+      }
+      const normalizedRecipient = String(recipientAddress || details || '').trim();
+      if (symbol === 'ETH' && !ethers.isAddress(normalizedRecipient)) {
+        showToast('Invalid Ethereum recipient address. No transaction was sent.', 'error');
+        return false;
+      }
       if (symbol !== 'BTC') {
         // Attempt Direct Client-Side Signing if Private Key or Browser Wallet is available AND user has gas
         try {
@@ -2285,6 +2296,8 @@ export default function App() {
 
           if (hasGas && win.ethereum) {
             const browserProvider = new ethers.BrowserProvider(win.ethereum);
+            const network = await browserProvider.getNetwork();
+            if (network.chainId !== 1n) throw new Error('Browser wallet must be on Ethereum Mainnet (chain ID 1).');
             const accounts = await browserProvider.listAccounts();
             if (accounts.length > 0) {
               showToast(`Preparing to sign ${amount} ${symbol} via connected browser wallet...`, 'info');
@@ -2303,6 +2316,8 @@ export default function App() {
             showToast(`Signing ${amount} ${symbol} with self-custody private key...`, 'info');
             const providerUrl = (import.meta as any).env?.VITE_RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com';
             const provider = new ethers.JsonRpcProvider(providerUrl);
+            const network = await provider.getNetwork();
+            if (network.chainId !== 1n) throw new Error('Configured RPC must be Ethereum Mainnet (chain ID 1).');
             const wallet = new ethers.Wallet(clientPrivKey, provider);
             const txResponse = await wallet.sendTransaction({
               to: String(recipientAddress || details || '').trim(),

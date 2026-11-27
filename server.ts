@@ -25,6 +25,7 @@ import { directBankingRouter } from './api/directBankingApi.js';
 import { treasuryAnalyticsRouter } from './api/sovereignTreasuryAnalyticsApi.js';
 import { universalGatewayRouter } from './api/sovereignUniversalGatewayApi.js';
 import { rebalancerRouter } from './api/sovereignRebalancerApi.js';
+import { unifiedAssetsHandler } from './api/unified-assets-api.js';
 import { createEnforcer, enforceExternalProofRequirement, isFinancialOperationVerified, getCriticalOperationsEnforcementState } from './src/lib/critical-operations-enforcer.js';
 import { generateVerificationReport, validateReport } from './src/lib/truth-based-reporter.js';
 import { LedgerMutex } from './src/lib/ledger-mutex.js';
@@ -52,7 +53,7 @@ import { recordLoginAttempt, isAccountLocked, getAccountLockStatus, clearLoginAt
 import { initializeLogger, getLogger, logSecurityEvent, logTransactionEvent, logSystemEvent, logProviderEvent, logDatabaseEvent } from './src/lib/logger.js';
 import { resolveTokenInfo } from './src/lib/token-network-gas.js';
 import { getResilientProvider } from './src/lib/rpc-fallback.js';
-import { secretsManager } from './src/lib/secrets-manager.js';
+import { secretsManager, SECRET_KEY_REGISTRY } from './src/lib/secrets-manager.js';
 import { processIncomingInteracAutodeposit } from './src/lib/interac-webhook-engine.js';
 import { evaluateTreasuryAutopilotRules } from './src/lib/treasury-autopilot.js';
 import { generateAppleWalletPassStructure } from './src/lib/apple-wallet-pass.js';
@@ -1839,6 +1840,8 @@ const tradeRateLimiter = PerUserTradeLimiter();
 const apiCallRateLimiter = PerUserApiCallLimiter();
 
 app.use('/api/', globalLimiter);
+// Mount only the read-only asset handler behind the server's canonical session middleware.
+app.get('/api/assets/unified', requireAuth, unifiedAssetsHandler);
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
 app.use('/api/auth/reset-password', authLimiter);
@@ -2775,17 +2778,38 @@ app.get('/api/hardware/uwb-status', (_req: any, res: any) => {
   });
 });
 
-app.get('/api/gateways/health', async (req: any, res: any) => {
+// Public health endpoint: only public API reachability and credential metadata.
+// Authenticated provider requests are intentionally excluded from this route.
+app.get('/api/gateways/health', async (_req: any, res: any) => {
   try {
-    const statuses = await checkAllNonStripeGateways();
-    res.json({
+    const statuses = await checkAllNonStripeGateways({ includeAuthenticatedChecks: false });
+    return res.json({
       success: true,
       gateways: statuses,
       totalAudited: statuses.length,
       timestamp: new Date().toISOString()
     });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err?.message || 'Failed to audit gateways' });
+  } catch {
+    return res.status(503).json({ success: false, error: 'Failed to audit public gateway health' });
+  }
+});
+
+// Provider-authenticated read-only checks are restricted to an authenticated,
+// MFA-verified session. Response bodies and account/profile data are discarded.
+app.get('/api/admin/gateways/health', requireAuth, requireMfa, async (req: any, res: any) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
+  }
+  try {
+    const statuses = await checkAllNonStripeGateways({ includeAuthenticatedChecks: true });
+    return res.json({
+      success: true,
+      gateways: statuses,
+      totalAudited: statuses.length,
+      timestamp: new Date().toISOString()
+    });
+  } catch {
+    return res.status(503).json({ success: false, error: 'Failed to audit authenticated gateway health' });
   }
 });
 
@@ -2963,10 +2987,25 @@ app.get('/api/wise/balances', enforceTransactionAuth, async (req: any, res: any)
       .filter((balance) => String(balance.currency || '').toUpperCase() === 'CAD')
       .reduce((sum, balance) => sum + Number(balance.amount || 0), 0);
     const fetchedAt = new Date().toISOString();
+    const cashAccounts = balances
+      .filter((balance) => ['CAD', 'USD'].includes(String(balance.currency || '').toUpperCase()))
+      .map((balance) => ({
+        provider: 'WISE',
+        accountKind: 'PROVIDER_BALANCE',
+        profileType: String(balance.type || 'unknown'),
+        profileId: String(balance.profileId),
+        balanceId: String(balance.balanceId),
+        currency: String(balance.currency || '').toUpperCase(),
+        amount: Number(balance.amount),
+        observedAt: fetchedAt
+      }))
+      .filter((account) => Number.isFinite(account.amount));
     return res.status(200).json({
       success: true, status: 'LIVE_PROVIDER_RESPONSE', source: 'wise_live_api',
-      balances, usdBalance, cadBalance, totalUSD: usdBalance,
+      balances, cashAccounts, usdBalance, cadBalance, totalUSD: usdBalance,
       valuationScope: 'USD_BALANCES_ONLY_CAD_REPORTED_SEPARATELY',
+      spendability: 'NOT_VERIFIED',
+      ledgerReconciliation: 'NOT_PERFORMED',
       fetchedAt, generatedAt: fetchedAt
     });
   } catch {
@@ -7967,19 +8006,34 @@ app.get('/api/coinbase/config', async (req: any, res) => {
   });
 });
 
-app.get('/api/coinbase/health', async (req: any, res) => {
+app.get('/api/coinbase/health', async (_req: any, res) => {
   try {
     const health = await checkCoinbaseHealth();
-    res.json({
-      success: health.isValid,
-      ...health
+    // Never expose raw provider response bodies from a credentialed health check.
+    const authenticated = Boolean(health.isConfigured && health.isValid);
+    return res.status(200).json({
+      success: authenticated,
+      isConfigured: Boolean(health.isConfigured),
+      isValid: authenticated,
+      keyType: health.keyType,
+      httpStatus: typeof health.status === 'number' ? health.status : undefined,
+      accountsCount: authenticated ? Number(health.accountsCount || 0) : undefined,
+      status: authenticated ? 'AUTHENTICATED'
+        : !health.isConfigured ? 'NOT_CONFIGURED'
+        : health.status === 401 ? 'AUTH_FAILED'
+        : health.status === 403 ? 'PERMISSION_DENIED'
+        : 'DEGRADED',
+      error: authenticated || !health.isConfigured
+        ? health.error
+        : 'Authenticated read-only check failed; provider response details are withheld.'
     });
-  } catch (err: any) {
-    res.status(500).json({
+  } catch {
+    return res.status(503).json({
       success: false,
       isConfigured: false,
       isValid: false,
-      error: err?.message || 'Coinbase health check failed.'
+      status: 'DEGRADED',
+      error: 'Coinbase read-only health check failed.'
     });
   }
 });
@@ -12753,116 +12807,83 @@ async function attachBankTokenToStripeCustomer(bankToken: string, userEmail: str
 }
 
 // Plaid Link & Stripe Integration Endpoints
-app.post('/api/plaid/create-link-token', async (req: any, res: any) => {
-  const plaidClientId = process.env.PLAID_CLIENT_ID;
-  const plaidSecret = process.env.PLAID_SECRET;
-  const plaidEnv = process.env.PLAID_ENV || 'sandbox';
-
-  if (plaidClientId && plaidSecret) {
-    try {
-      const plaidHost = plaidEnv === 'production' 
-        ? 'https://production.plaid.com' 
-        : plaidEnv === 'development' 
-        ? 'https://development.plaid.com' 
-        : 'https://sandbox.plaid.com';
-
-      const response = await fetch(`${plaidHost}/link/token/create`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          client_id: plaidClientId,
-          secret: plaidSecret,
-          client_name: 'Sovereign Finance',
-          country_codes: ['US', 'CA'],
-          language: 'en',
-          user: { client_user_id: req.user?.id ? String(req.user.id) : 'user_sovereign' },
-          products: ['auth', 'transactions']
-        })
-      });
-      const data = await response.json();
-      if (data && data.link_token) {
-        return res.json({ success: true, link_token: data.link_token, expiration: data.expiration });
-      }
-    } catch (e: any) {
-      console.warn('[PLAID LINK] Live token creation error:', e?.message);
-    }
+app.post('/api/plaid/create-link-token', requireAuth, async (req: any, res: any) => {
+  const plaidClientId = String(process.env.PLAID_CLIENT_ID || '').trim();
+  const plaidSecret = String(process.env.PLAID_SECRET || '').trim();
+  const plaidEnv = String(process.env.PLAID_ENV || 'sandbox').trim().toLowerCase();
+  const hosts: Record<string, string> = {
+    production: 'https://production.plaid.com',
+    development: 'https://development.plaid.com',
+    sandbox: 'https://sandbox.plaid.com'
+  };
+  const plaidHost = hosts[plaidEnv];
+  if (!plaidClientId || !plaidSecret || !plaidHost) {
+    return res.status(503).json({
+      success: false,
+      error: 'PLAID_PROVIDER_NOT_CONFIGURED',
+      message: 'A valid Plaid environment and server-side credentials are required. No demo token was generated.'
+    });
   }
-
-  return res.json({
-    success: true,
-    link_token: `link-sandbox-${Date.now()}`,
-    expiration: new Date(Date.now() + 3600000).toISOString(),
-    message: 'Plaid Link token ready (Sandbox Mode).'
-  });
-});
-
-app.post('/api/plaid/link', async (req: any, res: any) => {
-  const { public_token, account_id } = req.body || {};
-  return res.json({
-    success: true,
-    access_token: `access-sandbox-${Date.now()}`,
-    item_id: `item-sandbox-${Date.now()}`,
-    account_id: account_id || 'acc_sandbox_01',
-    message: 'Plaid bank account linked successfully.'
-  });
-});
-
-app.post('/api/plaid/stripe-connect', async (req: any, res: any) => {
   try {
-    const { public_token, access_token, account_id, bank_name, last_four, currency, user_email } = req.body || {};
-
-    const resolvedAccessToken = access_token || `access-live-plaid-${Date.now()}`;
-    const resolvedAccountId = account_id || `acc_plaid_${Date.now().toString(36)}`;
-    const resolvedEmail = user_email || req.user?.email || 'user@sovereigns.ca';
-    const resolvedBankName = bank_name || 'Chase Bank';
-    const resolvedLastFour = last_four || '8329';
-    const resolvedCurrency = currency || 'USD';
-
-    // 1. Generate Plaid Processor Token for Stripe
-    const bankAccountToken = await createPlaidStripeProcessorToken(resolvedAccessToken, resolvedAccountId);
-
-    // 2. Attach Bank Token to Stripe Customer
-    const stripeIntegration = await attachBankTokenToStripeCustomer(bankAccountToken, resolvedEmail, resolvedBankName);
-
-    const record: PlaidStripeConnectedBank = {
-      id: `plaid_stripe_${Date.now()}`,
-      plaidAccessToken: resolvedAccessToken,
-      plaidAccountId: resolvedAccountId,
-      bankName: resolvedBankName,
-      lastFour: resolvedLastFour,
-      currency: resolvedCurrency,
-      stripeCustomerId: stripeIntegration.customerId,
-      stripeBankAccountId: stripeIntegration.sourceId,
-      bankAccountToken,
-      status: 'ACTIVE_STRIPE_ACH',
-      createdAt: new Date().toISOString(),
-      userEmail: resolvedEmail
-    };
-
-    PLAID_STRIPE_CONNECTED_BANKS.unshift(record);
-
-    return res.json({
-      success: true,
-      connected: true,
-      processor: 'plaid_stripe_ach',
-      stripeCustomerId: stripeIntegration.customerId,
-      stripeBankAccountId: stripeIntegration.sourceId,
-      bankAccountToken,
-      bankName: resolvedBankName,
-      lastFour: resolvedLastFour,
-      currency: resolvedCurrency,
-      status: 'ACTIVE_STRIPE_ACH',
-      record,
-      message: `Plaid bank account (${resolvedBankName} ••••${resolvedLastFour}) successfully connected to Stripe for instant ACH payments.`
+    const response = await fetch(`${plaidHost}/link/token/create`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_id: plaidClientId,
+        secret: plaidSecret,
+        client_name: 'UNIFIED7',
+        country_codes: ['CA', 'US'],
+        language: 'en',
+        user: { client_user_id: String(req.user.id) },
+        products: ['auth', 'transactions']
+      }),
+      signal: AbortSignal.timeout(15000)
     });
-  } catch (err: any) {
-    console.error('[PLAID STRIPE CONNECT ERROR]', err);
-    return res.status(500).json({
-      error: 'PLAID_STRIPE_CONNECT_FAILED',
-      message: err.message || 'Failed to connect Plaid bank account to Stripe.'
-    });
+    const data: any = await response.json().catch(() => null);
+    if (!response.ok || !data?.link_token) {
+      return res.status(502).json({
+        success: false,
+        error: 'PLAID_LINK_TOKEN_REJECTED',
+        request_id: data?.request_id || null
+      });
+    }
+    return res.json({ success: true, link_token: data.link_token, expiration: data.expiration });
+  } catch {
+    return res.status(502).json({ success: false, error: 'PLAID_PROVIDER_UNAVAILABLE' });
   }
 });
+
+// Bank-link token exchange is intentionally disabled until encrypted, owner-bound
+// persistent storage and a real accounts/balances adapter are available. Never return
+// a Plaid access_token to the browser or fabricate an Item/account identifier.
+app.post('/api/plaid/link', requireAuth, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'PLAID_SECURE_TOKEN_STORAGE_NOT_READY',
+    message: 'Bank linking is disabled until encrypted server-side token storage and account reconciliation are verified.'
+  });
+});
+
+app.post('/api/plaid/stripe-connect', requireAuth, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'PLAID_STRIPE_CONNECTOR_NOT_READY',
+    message: 'No encrypted owner-bound Plaid token store or verified Stripe bank-account adapter is available. No bank was connected.'
+  });
+});
+
+app.get('/api/plaid/stripe-status', requireAuth, (_req: any, res: any) => {
+  return res.json({ success: true, connectedSources: [], totalConnected: 0, status: 'UNVERIFIED' });
+});
+
+app.post('/api/stripe/plaid-ach-payment', requireAuth, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'PLAID_ACH_PAYMENT_NOT_READY',
+    message: 'ACH payments are disabled until a real linked bank, Stripe payment method, durable idempotency, and verified settlement webhook are available. No payment was submitted.'
+  });
+});
+
 
 app.get('/api/plaid/stripe-status', async (req: any, res: any) => {
   return res.json({
@@ -14263,27 +14284,40 @@ async function startServer() {
   // SECRETS MANAGER & SERVERLESS EMAIL ENGINE ROUTES
   // ═══════════════════════════════════════════════════════════════════
 
-  // GET /api/secrets/inventory — Returns masked secrets metadata
-  app.get('/api/secrets/inventory', requireAuth, async (req: any, res: any) => {
+  // GET /api/secrets/inventory — Admin-only metadata; never returns secret values.
+  app.get('/api/secrets/inventory', requireAuth, requireMfa, async (req: any, res: any) => {
+    if (!isAdminRequest(req)) {
+      return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED', message: 'Secret inventory is restricted to administrators.' });
+    }
     try {
       const inventory = await secretsManager.getSecretsInventory();
       return res.json({ success: true, secrets: inventory, timestamp: new Date().toISOString() });
     } catch (e: any) {
-      return res.status(500).json({ error: 'SECRETS_INVENTORY_ERROR', message: e.message });
+      return res.status(500).json({ error: 'SECRETS_INVENTORY_ERROR', message: 'Unable to load secret metadata.' });
     }
   });
 
-  // POST /api/secrets/override — Update/override secret in memory
+  // POST /api/secrets/override — Admin-only, process-memory override; not durable storage.
   app.post('/api/secrets/override', requireAuth, requireMfa, async (req: any, res: any) => {
+    if (!isAdminRequest(req)) {
+      return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED', message: 'Secret changes are restricted to administrators.' });
+    }
     try {
-      const { key, value } = req.body;
-      if (!key || value === undefined) {
-        return res.status(400).json({ error: 'KEY_VALUE_REQUIRED', message: 'key and value are required.' });
+      const { key, value } = req.body || {};
+      if (typeof key !== 'string' || value === undefined || value === null) {
+        return res.status(400).json({ error: 'KEY_VALUE_REQUIRED', message: 'A registered key and value are required.' });
       }
-      secretsManager.setSecretInMemory(key, String(value));
-      return res.json({ success: true, key, message: `Secret ${key} updated successfully in Secrets Manager.` });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'SECRET_OVERRIDE_ERROR', message: e.message });
+      if (!(SECRET_KEY_REGISTRY as readonly string[]).includes(key)) {
+        return res.status(400).json({ error: 'UNKNOWN_SECRET_KEY', message: 'The requested key is not in the approved secret registry.' });
+      }
+      const secretValue = String(value);
+      if (!secretValue.trim() || secretValue.length > 16384) {
+        return res.status(400).json({ error: 'INVALID_SECRET_VALUE', message: 'Secret value must be non-empty and no larger than 16 KiB.' });
+      }
+      secretsManager.setSecretInMemory(key, secretValue);
+      return res.json({ success: true, key, persistence: 'process_memory_only', message: `Secret ${key} updated in process memory only; this does not persist to Google Secret Manager or survive a restart.` });
+    } catch {
+      return res.status(500).json({ error: 'SECRET_OVERRIDE_ERROR', message: 'Unable to apply the in-memory secret override.' });
     }
   });
 
@@ -16099,17 +16133,12 @@ async function startServer() {
     return res.json({ success: true, message: 'Ledger state reset successfully.' });
   });
 
-  // Plaid exchange public token
-  app.post('/api/plaid/exchange-public-token', async (req: any, res: any) => {
-    const { public_token } = req.body || {};
-    if (!public_token) {
-      return res.status(400).json({ success: false, error: 'MISSING_PUBLIC_TOKEN' });
-    }
-    return res.json({
-      success: true,
-      access_token: 'access-live-wise-plaid-' + public_token,
-      item_id: 'item-wise-plaid-sync',
-      message: 'Plaid token exchanged successfully.'
+  // Plaid access tokens must never be fabricated or returned to the browser.
+  app.post('/api/plaid/exchange-public-token', requireAuth, (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'PLAID_SECURE_TOKEN_STORAGE_NOT_READY',
+      message: 'Token exchange is disabled until encrypted persistent storage and owner-bound account reconciliation are verified.'
     });
   });
 
@@ -16231,58 +16260,25 @@ async function startServer() {
     });
   });
 
-  app.get('/api/deposit/stripe-canada-details', (req: any, res: any) => {
-    return res.json({
-      success: true,
-      beneficiary: {
-        name: 'Stripe Payments Canada Ltd',
-        address: '1200 Waterfront Center, 200 Burrard Street, Vancouver BC, Canada V7X 1T2'
-      },
-      bank: {
-        name: 'JPMorgan Chase Bank, N.A. Toronto Branch',
-        address: '66 Wellington Street West, Suite 4500, TD Bank Tower, Toronto, Ontario M5K1E7, Canada',
-        swiftBic: 'CHASCATT',
-        accountNumber: '4011811072',
-        institutionNumber: '270',
-        transitNumber: '00012'
-      },
-      memo: 'HW7L-RDP-4G7B',
-      reference: 'HW7L-RDP-4G7B',
-      currency: 'CAD',
-      clearingRails: ['EFT_CANADA', 'WIRE_DOMESTIC_CAD', 'SWIFT_INTERNATIONAL']
+  // Canadian Stripe deposit instructions are intentionally disabled until a
+  // verified Stripe-issued funding destination and provider confirmation flow exist.
+  // Never expose hard-coded bank coordinates or create a local deposit notification
+  // that can be mistaken for a received/settled payment.
+  app.get('/api/deposit/stripe-canada-details', requireAuth, async (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      code: 'DEPOSIT_DESTINATION_NOT_CONFIGURED',
+      status: 'UNAVAILABLE',
+      message: 'A verified deposit destination is not configured. Obtain funding instructions directly from your authenticated Stripe account.'
     });
   });
 
-  app.post('/api/deposit/stripe-canada-wire', requireAuth, async (req: any, res: any) => {
-    const {
-      amountCad = 0,
-      amountUsd = 0,
-      senderName = 'Marcel Laframboise',
-      reference = 'HW7L-RDP-4G7B',
-      clearingRail = 'EFT_CANADA'
-    } = req.body || {};
-
-    const depositId = 'wire_ca_' + Date.now().toString(36);
-    const resolvedUsd = amountUsd > 0 ? amountUsd : (amountCad > 0 ? Math.round(amountCad * 0.735 * 100) / 100 : 1000);
-    const resolvedCad = amountCad > 0 ? amountCad : Math.round(resolvedUsd * 1.36 * 100) / 100;
-
-    return res.json({
-      success: true,
-      status: 'PENDING_MATCH',
-      depositId,
-      reference,
-      amountCad: resolvedCad,
-      amountUsd: resolvedUsd,
-      senderName,
-      clearingRail,
-      beneficiaryName: 'Stripe Payments Canada Ltd',
-      bankName: 'JPMorgan Chase Bank, N.A. Toronto Branch',
-      accountNumber: '4011811072',
-      institutionNumber: '270',
-      transitNumber: '00012',
-      swiftBic: 'CHASCATT',
-      settlementTime: clearingRail === 'WIRE_DOMESTIC_CAD' ? 'Same-Day (1-4 Hours)' : '1-2 Business Days',
-      message: `Deposit notification registered for CA$${resolvedCad.toLocaleString(undefined, { minimumFractionDigits: 2 })} to Stripe Payments Canada Ltd (Ref: ${reference}). Funds will be auto-matched upon receipt.`
+  app.post('/api/deposit/stripe-canada-wire', requireAuth, async (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      code: 'PROVIDER_CONFIRMATION_REQUIRED',
+      status: 'NOT_ACCEPTED',
+      message: 'Deposit notifications are disabled until a trusted bank or Stripe confirmation and reconciliation adapter are configured. No deposit was recorded or credited.'
     });
   });
 

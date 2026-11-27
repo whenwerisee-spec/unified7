@@ -5,6 +5,7 @@
  */
 import { db } from '../db/ledger.js';
 import crypto from 'crypto';
+import { hasGoogleSecretManagerRuntimeConfig } from './secrets-manager.js';
 
 export type ExplicitIntegrationState =
   | 'NOT_CONFIGURED'
@@ -141,10 +142,10 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     name: 'Google Cloud Secret Manager & Enclave Vault',
     category: 'SECRETS',
     environment: 'production',
-    requiredEnvKeys: ['GOOGLE_APPLICATION_CREDENTIALS'],
-    capabilities: ['In-Memory Partition Keys', 'AES-256-GCM Hardware Vault', '18 Pre-Warmed Secrets'],
+    requiredEnvKeys: [], // GCP project + supported ADC/WIF source are checked by hasGoogleSecretManagerRuntimeConfig().
+    capabilities: ['Google Secret Manager', 'Application Default Credentials', 'Workload Identity Federation', '30-key metadata inventory'],
     status: 'NOT_CONFIGURED',
-    details: 'No successful live provider handshake or external evidence has been recorded by this registry.'
+    details: 'Requires a Google Cloud project and an explicit ADC or Workload Identity credential source. Configuration alone does not prove authentication.'
   },
   {
     id: 'serverless_email_dispatcher',
@@ -238,16 +239,18 @@ export class IntegrationRegistryManager {
     // Environment-variable presence is not a provider handshake. Until an
     // adapter performs a real authenticated, read-only request and validates
     // the provider response, report the integration as unverified.
-    const configured = item.requiredEnvKeys.every(key =>
-      Boolean(String(process.env[key] || '').trim())
-    );
+    const configured = id === 'gcp_secret_manager'
+      ? hasGoogleSecretManagerRuntimeConfig()
+      : item.requiredEnvKeys.every(key => Boolean(String(process.env[key] || '').trim()));
 
     return this.updateStatus(
       id,
       configured ? 'UNKNOWN' : 'NOT_CONFIGURED',
       undefined,
       configured
-        ? 'Credentials appear configured, but no authenticated provider request has been verified.'
+        ? (id === 'gcp_secret_manager'
+          ? 'Google project and an explicit ADC/WIF credential source appear configured, but Secret Manager authentication and access have not been verified.'
+          : 'Credentials appear configured, but no authenticated provider request has been verified.')
         : 'Required provider configuration is missing. No connection is asserted.'
     );
   }

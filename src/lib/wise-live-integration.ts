@@ -234,11 +234,11 @@ function getToken(): string {
 }
 
 function getPersonalProfileId(): number {
-  return Number(process.env.WISE_PERSONAL_PROFILE_ID || 101924057);
+  return Number(process.env.WISE_PERSONAL_PROFILE_ID || process.env.WISE_PROFILE_ID || 0);
 }
 
 function getBusinessProfileId(): number {
-  return Number(process.env.WISE_BUSINESS_PROFILE_ID || 101924589);
+  return Number(process.env.WISE_BUSINESS_PROFILE_ID || 0);
 }
 
 /**
@@ -361,25 +361,35 @@ export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
   const businessId = getBusinessProfileId();
   const results: WiseBalance[] = [];
 
-  const profilesToQuery: Array<{ id: number; type: string }> = [
-    { id: personalId, type: 'personal' },
-    { id: businessId, type: 'business' }
-  ];
+  // Only query explicitly configured profile IDs or profiles returned by this
+  // authenticated token. Never fall back to hard-coded profile IDs.
+  const profilesToQuery: Array<{ id: number; type: string }> = [];
+  if (Number.isSafeInteger(personalId) && personalId > 0) {
+    profilesToQuery.push({ id: personalId, type: 'personal' });
+  }
+  if (Number.isSafeInteger(businessId) && businessId > 0 && businessId !== personalId) {
+    profilesToQuery.push({ id: businessId, type: 'business' });
+  }
 
-  // Try dynamic profile discovery via Wise API
+  // Discover every profile explicitly accessible to the configured Wise token.
+  // If discovery fails, only explicitly configured profile IDs may be queried.
   try {
     const liveProfiles = await wiseGet('/v2/profiles');
-    if (Array.isArray(liveProfiles) && liveProfiles.length > 0) {
+    if (Array.isArray(liveProfiles)) {
       for (const p of liveProfiles) {
         const pId = Number(p.id);
         const pType = String(p.type || 'personal').toLowerCase();
-        if (pId && !profilesToQuery.some(existing => existing.id === pId)) {
+        if (Number.isSafeInteger(pId) && pId > 0 && !profilesToQuery.some(existing => existing.id === pId)) {
           profilesToQuery.push({ id: pId, type: pType });
         }
       }
     }
-  } catch (e: any) {
-    // Graceful silent fallback to configured personal and business profile IDs
+  } catch {
+    // Keep only the explicitly configured IDs; no implicit account fallback.
+  }
+
+  if (profilesToQuery.length === 0) {
+    return [];
   }
 
   const requests: Array<{ profileId: number; profileType: string; endpoint: string }> = [];
@@ -551,6 +561,9 @@ export async function executeWisePayout(params: {
 
   const profileId = getPersonalProfileId();
   const { sourceCurrency, targetCurrency, sourceAmount, recipientId, reference } = params;
+  if (!Number.isSafeInteger(profileId) || profileId <= 0) {
+    return { success: false, error: 'WISE_PROFILE_ID_NOT_CONFIGURED' };
+  }
 
   try {
     // Step 1: Create quote

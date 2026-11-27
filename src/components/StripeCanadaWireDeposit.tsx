@@ -182,25 +182,39 @@ Please specify "${STRIPE_CANADA_BANK_DETAILS.reference}" in the memo or referenc
         throw new Error(data.message || 'Deposit notification failed');
       }
     } catch (err: any) {
-      // Graceful fallback simulation
-      setCompletedTx({
-        depositId: 'dep_ca_' + Date.now().toString(36),
-        amountCad: parsedCad,
-        amountUsd: approxUsd,
-        reference: STRIPE_CANADA_BANK_DETAILS.reference,
-        timestamp: new Date().toLocaleTimeString()
-      });
+      // Fail closed: a failed notification request must never look like a deposit.
       if (showToast) {
         showToast(
-          'Deposit Registered', 
-          `Registered CA$${parsedCad.toLocaleString()} transfer to Stripe Payments Canada Ltd.`, 
-          'success'
+          'Deposit not registered',
+          'No deposit was recorded or credited. Obtain verified funding instructions directly from Stripe.',
+          'error'
         );
       }
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  return (
+    <div id="stripe-canada-deposit-unavailable" className="rounded-2xl border border-amber-500/40 bg-slate-950 p-5 text-white space-y-3">
+      <div className="flex items-center gap-2 text-amber-300 font-bold">
+        <AlertTriangle className="w-5 h-5" />
+        Verified Stripe deposit destination unavailable
+      </div>
+      <p className="text-sm text-slate-300">
+        UNIFIED7 does not currently have a verified Stripe-issued Canadian funding destination or a live bank-confirmation and reconciliation connection.
+      </p>
+      <p className="text-sm text-slate-300">
+        Do not use previously displayed account coordinates or reference codes to send money. Obtain current funding instructions inside your authenticated Stripe account and confirm them with Stripe independently.
+      </p>
+      <p className="text-xs text-amber-200">
+        Deposit registration is disabled. No money movement, deposit record, or ledger credit will be simulated.
+      </p>
+      <button type="button" onClick={() => onClose?.()} className="px-4 py-2 rounded-lg bg-slate-800 border border-slate-700 text-sm font-semibold">
+        Close
+      </button>
+    </div>
+  );
 
   if (completedTx) {
     return (

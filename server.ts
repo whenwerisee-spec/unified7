@@ -369,8 +369,13 @@ async function finalizeStripePaymentIntent(params: {
     return { success: true, alreadyProcessed: true, amountUsd: Number(existingTx[0].amount) };
   }
 
-  if (paymentIntentJson.status !== 'succeeded' && paymentIntentJson.status !== 'processing') {
-    throw Object.assign(new Error(`PaymentIntent status is ${paymentIntentJson.status}, expected 'succeeded'.`), { code: 'PAYMENT_NOT_SUCCEEDED' });
+  // Do not credit a local ledger for asynchronous processing/pending states.
+  // Only a provider-retrieved, succeeded CAD PaymentIntent may be reconciled.
+  if (paymentIntentJson.status !== 'succeeded') {
+    throw Object.assign(new Error(`PaymentIntent status is ${paymentIntentJson.status}; only succeeded payments can be reconciled.`), { code: 'PAYMENT_NOT_SUCCEEDED' });
+  }
+  if (String(paymentIntentJson.currency || '').toLowerCase() !== 'cad' || !Number.isInteger(paymentIntentJson.amount) || paymentIntentJson.amount <= 0) {
+    throw Object.assign(new Error('PaymentIntent currency or amount is invalid; expected a positive integer CAD amount in minor units.'), { code: 'INVALID_PAYMENT_AMOUNT' });
   }
 
   const userId = String(paymentIntentJson.metadata?.userId || expectedUserId || '').trim();
@@ -381,15 +386,20 @@ async function finalizeStripePaymentIntent(params: {
     throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'FORBIDDEN' });
   }
 
-  const amountCad = parseFloat(paymentIntentJson.metadata?.amountCad || (paymentIntentJson.amount ? (paymentIntentJson.amount / 100).toString() : '0'));
+  const providerAmountCad = paymentIntentJson.amount / 100;
+  const metadataAmountCad = Number(paymentIntentJson.metadata?.amountCad || providerAmountCad);
+  if (!Number.isFinite(metadataAmountCad) || Math.abs(metadataAmountCad - providerAmountCad) > 0.01) {
+    throw Object.assign(new Error('PaymentIntent metadata amount does not match the amount charged by Stripe.'), { code: 'PAYMENT_AMOUNT_MISMATCH' });
+  }
+  const amountCad = providerAmountCad;
   let amountUsd = parseFloat(paymentIntentJson.metadata?.amountUsd || '0');
   if (amountUsd <= 0 && amountCad > 0) {
     const activeRate = parseFloat(paymentIntentJson.metadata?.fxRate) || DEFAULT_USD_CAD_RATE;
     amountUsd = convertCadToUsd(amountCad, activeRate);
   }
 
-  if (amountUsd <= 0) {
-    amountUsd = Math.max(1, (paymentIntentJson.amount || 100) / 100);
+  if (!Number.isFinite(amountUsd) || amountUsd <= 0) {
+    throw Object.assign(new Error('A valid USD conversion amount is required; no fallback credit is permitted.'), { code: 'INVALID_CONVERSION_AMOUNT' });
   }
 
   const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
@@ -14990,39 +15000,8 @@ async function startServer() {
   // WISE LIVE INTEGRATION ROUTES
   // ═══════════════════════════════════════════════════════════════════
 
-  // GET /api/wise/balances — Fetch live CAD + USD balances from Marcel's real Wise account
-  app.get('/api/wise/balances', requireAuth, async (req: any, res: any) => {
-    try {
-      const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-      const result = await getWiseTotalCashUSD();
-      return res.json({
-        success: true,
-        source: (result.balances && result.balances.length) ? 'wise_live' : 'wise_live_ready',
-        cadBalance: result.cadBalance || 0,
-        usdBalance: result.usdBalance || 0,
-        eurBalance: result.eurBalance || 0,
-        gbpBalance: result.gbpBalance || 0,
-        totalUSD: result.totalUSD || 0,
-        cadToUsdRate: result.cadRate || 0.730,
-        balances: result.balances || [],
-        fetchedAt: new Date().toISOString()
-      });
-    } catch (e: any) {
-      return res.json({
-        success: true,
-        source: 'wise_ledger_fallback',
-        cadBalance: 0,
-        usdBalance: 0,
-        eurBalance: 0,
-        gbpBalance: 0,
-        totalUSD: 0,
-        cadToUsdRate: 0.730,
-        balances: [],
-        note: e?.message || 'Wise balance standby',
-        fetchedAt: new Date().toISOString()
-      });
-    }
-  });
+  // /api/wise/balances is registered once above with explicit owner binding and fail-closed provider semantics.
+  // Do not re-register a permissive handler here: it could mask provider failures as successful zero balances.
 
   // GET /api/wise/ownership-proof — Fetch official Wise Proof of Account Ownership certificate
   app.get(['/api/wise/ownership-proof', '/api/wise/proof'], requireAuth, async (req: any, res: any) => {

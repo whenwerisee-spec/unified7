@@ -3,8 +3,6 @@
  * Audits inbound wire clearing status, polls settlement webhooks,
  * and dispatches real-time email notifications when funds post to Account #1815740.
  */
-import { db } from '../db/ledger.js';
-import { sendServerlessEmail } from './serverless-email.js';
 
 export interface ManulifeTicketStatus {
   ticketNumber: string;
@@ -12,7 +10,7 @@ export interface ManulifeTicketStatus {
   accountNumber: string;
   transitNumber: string;
   totalAmountCad: number;
-  status: 'SUBMITTED_TO_WIRE_OPS' | 'IN_BACKOFFICE_REVIEW' | 'FUNDS_POSTED_CLEARED';
+  status: 'SUBMITTED_TO_WIRE_OPS' | 'IN_BACKOFFICE_REVIEW' | 'EXTERNAL_CONFIRMATION_REQUIRED';
   lastPolledAt: string;
 }
 
@@ -23,16 +21,9 @@ class ManulifeTicketPollerEngine {
   private userEmail = 'mlaframboisemm@gmail.com';
 
   public getTicketStatus(): ManulifeTicketStatus {
-    let status: ManulifeTicketStatus['status'] = 'SUBMITTED_TO_WIRE_OPS';
-
-    try {
-      const rows = (db.execute('SELECT * FROM audit_logs WHERE id LIKE ? OR details LIKE ?', ['%77064986%', '%77064986%']) as any[]) || [];
-      if (rows.some(r => String(r.details || '').includes('CLEARED') || String(r.status || '').includes('CLEARED'))) {
-        status = 'FUNDS_POSTED_CLEARED';
-      }
-    } catch {
-      // Default to SUBMITTED_TO_WIRE_OPS
-    }
+    // Local audit rows are not bank evidence. Only an authenticated Manulife
+    // confirmation adapter may ever advance this status to a cleared state.
+    const status: ManulifeTicketStatus['status'] = 'EXTERNAL_CONFIRMATION_REQUIRED';
 
     return {
       ticketNumber: this.ticketNumber,

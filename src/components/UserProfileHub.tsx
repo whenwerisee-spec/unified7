@@ -316,6 +316,24 @@ export default function UserProfileHub({
         </div>
       </div>
 
+      {/* Shared USD cash balance shown on both Profile and KYC & Limits tabs.
+          This is the app-recorded value; it is not represented as bank-confirmed
+          unless a connected provider independently confirms it. */}
+      <section className="bg-white rounded-2xl border border-emerald-100 p-5 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <div className="text-xs font-bold uppercase tracking-wider text-gray-500">USD Cash Balance</div>
+            <div className="mt-1 text-2xl sm:text-3xl font-black font-mono text-gray-900">
+              {privacyMode ? '••••••••' : `US$${usdBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+            </div>
+            <div className="mt-1 text-[11px] text-gray-500">App-recorded cash value • shown consistently on Profile and KYC & Limits</div>
+          </div>
+          <div className="rounded-xl bg-amber-50 border border-amber-100 px-3 py-2 text-xs text-amber-800">
+            Provider settlement confirmation is tracked separately
+          </div>
+        </div>
+      </section>
+
       {/* Asset Allocation & Quick Sync Action Bar */}
       <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-xs space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

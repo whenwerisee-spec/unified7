@@ -158,9 +158,9 @@ Please specify "${STRIPE_CANADA_BANK_DETAILS.reference}" in the memo or referenc
       });
 
       const data = await response.json();
-      if (data.success) {
+      if (data.success === true && data.providerConfirmed === true && typeof data.depositId === 'string' && data.depositId.trim()) {
         setCompletedTx({
-          depositId: data.depositId || ('dep_ca_' + Date.now()),
+          depositId: data.depositId,
           amountCad: parsedCad,
           amountUsd: approxUsd,
           reference: STRIPE_CANADA_BANK_DETAILS.reference,
@@ -179,22 +179,14 @@ Please specify "${STRIPE_CANADA_BANK_DETAILS.reference}" in the memo or referenc
           );
         }
       } else {
-        throw new Error(data.message || 'Deposit notification failed');
+        throw new Error(data.message || 'No authenticated provider confirmation was returned. No deposit was recorded.');
       }
     } catch (err: any) {
-      // Graceful fallback simulation
-      setCompletedTx({
-        depositId: 'dep_ca_' + Date.now().toString(36),
-        amountCad: parsedCad,
-        amountUsd: approxUsd,
-        reference: STRIPE_CANADA_BANK_DETAILS.reference,
-        timestamp: new Date().toLocaleTimeString()
-      });
       if (showToast) {
         showToast(
-          'Deposit Registered', 
-          `Registered CA$${parsedCad.toLocaleString()} transfer to Stripe Payments Canada Ltd.`, 
-          'success'
+          'Deposit Not Confirmed',
+          err?.message || 'The provider did not confirm this deposit. No success receipt was created.',
+          'error'
         );
       }
     } finally {

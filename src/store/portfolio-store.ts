@@ -158,10 +158,11 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
           nextHoldings.WISE_CAD = { amount: Number(payloads.wise.cadBalance) || 0 };
         }
         if (payloads.wise?.usdBalance !== undefined) {
-          const wiseUsdAmt = Number(payloads.wise.usdBalance) || 0;
-          // Guard: Preserve massive baseline if live returns 0
-          if (wiseUsdAmt > 0 || (nextHoldings.WISE_USD && Number(nextHoldings.WISE_USD.amount) < 1)) {
-            nextHoldings.WISE_USD = { amount: wiseUsdAmt };
+          const wiseUsdAmt = Number(payloads.wise.usdBalance);
+          // The caller only supplies this field after a successful authenticated Wise API response.
+          // Zero is a valid live balance and must replace stale seeded/cached values.
+          if (Number.isFinite(wiseUsdAmt) && wiseUsdAmt >= 0) {
+            nextHoldings.WISE_USD = { amount: wiseUsdAmt, depositAddress: 'Wise Cash (USD)' };
           }
         }
         if (payloads.coinbase) {

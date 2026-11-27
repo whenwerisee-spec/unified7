@@ -213,8 +213,21 @@ export async function executeSovereignPayoutPipeline(params: {
   splitWise?: boolean;      // also send portion to Wise
   wiseAmount?: number;      // specific amount to send to Wise (USD)
 }): Promise<PipelineResult> {
-  const { symbol, amount, targetCurrency = 'CAD', splitWise = true, wiseAmount } = params;
+  const { symbol, amount } = params;
   const steps: Record<string, any> = {};
+
+  // Legacy implementation used estimated spot prices as realized proceeds and
+  // could create unrelated Stripe/Wise payouts after an unverified order ack.
+  // Keep this multi-provider money-movement path disabled until each leg is
+  // rebuilt around authenticated fills, settled balances and recipient proof.
+  // No exchange order or payout is submitted from this function.
+  return {
+    success: false,
+    steps: {
+      pipeline: { status: 'disabled', reason: 'Verified exchange-fill and settlement reconciliation is required before live money movement.' }
+    },
+    error: 'Sovereign payout pipeline is fail-closed pending verified provider settlement.'
+  };
 
   console.log(`[PIPELINE] Starting sovereign payout: SELL ${amount} ${symbol} → ${targetCurrency}`);
 

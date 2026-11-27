@@ -51,7 +51,8 @@
     "test:multi-chain-watch-sync": "tsx scripts/test-multi-chain-watch-sync.ts",
     "test:unified-asset-registry": "tsx scripts/test-unified-asset-registry.ts",
     "assets:sync": "tsx scripts/sync-unified-assets.ts",
-    "test:asset-observations": "npm run test:bitcoin-utxo-audit && npm run test:multi-chain-watch-sync && npm run test:unified-asset-registry && tsx scripts/test-solana-wallet-scan.ts && tsx scripts/test-unified-asset-snapshot-store.ts"
+    "test:asset-observations": "npm run test:bitcoin-utxo-audit && npm run test:multi-chain-watch-sync && npm run test:unified-asset-registry && tsx scripts/test-solana-wallet-scan.ts && tsx scripts/test-unified-asset-snapshot-store.ts",
+    "test:verified-settlement-guards": "tsx scripts/test-verified-settlement-guards.ts"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.0",

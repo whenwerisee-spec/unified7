@@ -747,7 +747,7 @@ export default function App() {
 
   // --- Global Portfolio Store Synchronization ---
   // Connects the universal background data pipeline to the App's local state
-  const { balances: storeBalances } = usePortfolioStore();
+  const { balances: storeBalances, ingestGatewayPayload } = usePortfolioStore();
 
   useEffect(() => {
     if (storeBalances && Object.keys(storeBalances).length > 0) {
@@ -1106,19 +1106,32 @@ export default function App() {
       });
       if (res.ok) {
         const data = await res.json();
-        if (data && typeof data.totalUSD === 'number') {
+        if (
+          data?.success === true &&
+          data?.source === 'wise_live_api' &&
+          data?.status === 'LIVE_PROVIDER_RESPONSE' &&
+          Array.isArray(data.balances) &&
+          typeof data.usdBalance === 'number' &&
+          Number.isFinite(data.usdBalance) &&
+          typeof data.cadBalance === 'number' &&
+          Number.isFinite(data.cadBalance)
+        ) {
           const wiseObj = {
-            cadBalance: data.cadBalance || 0,
-            usdBalance: data.usdBalance || 0,
-            totalUSD: data.totalUSD || 0,
+            cadBalance: data.cadBalance,
+            usdBalance: data.usdBalance,
+            totalUSD: data.usdBalance,
             profileName: data.profileName || '',
             accountNumber: data.accountNumber || '',
             routingNumber: data.routingNumber || '',
             bankName: data.bankName || '',
-            source: data.source,
+            source: 'wise_live_api',
             fetchedAt: data.fetchedAt || data.generatedAt,
-            valuationScope: data.valuationScope
+            valuationScope: data.valuationScope || 'USD_BALANCES_ONLY_CAD_REPORTED_SEPARATELY'
           };
+          // Feed the same authenticated provider snapshot into the unified asset store and cash UI.
+          // CAD remains a separate currency balance; it is not converted into USD here.
+          ingestGatewayPayload({ wise: { cadBalance: wiseObj.cadBalance, usdBalance: wiseObj.usdBalance } });
+          setUsdBalance(wiseObj.usdBalance);
           setWiseLiveBalance(wiseObj);
           localStorage.setItem('cb_wise_live_balance', JSON.stringify(wiseObj));
         }
@@ -3459,6 +3472,11 @@ export default function App() {
           <div className="max-w-6xl mx-auto">
             <ErrorBoundary name="UserProfileHubTab">
               <UserProfileHub
+                coins={coins}
+                holdings={holdings}
+                usdBalance={usdBalance}
+                onUpdateHoldings={setHoldings}
+                onUpdateUsdBalance={setUsdBalance}
                 userEmail={userEmail}
                 userName={userName || 'Marcel Laframboise'}
                 kycLevel={kycLevel}

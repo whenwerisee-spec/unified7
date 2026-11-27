@@ -10,13 +10,7 @@ import {
   AlertTriangle, LockKeyhole, Power, RefreshCcw, GitBranch, Send
 } from 'lucide-react';
 import { Coin, Holding } from '../types';
-import { 
-  GITHUB_REAL_ADDRESSES, 
-  GITHUB_REAL_HOLDINGS, 
-  GITHUB_REAL_CASH_BALANCE, 
-  GITHUB_REPO_METADATA, 
-  GITHUB_INSTITUTIONAL_PROOF 
-} from '../data/github-unified6-data';
+import { PUBLIC_CHAIN_ADDRESS_CANDIDATES } from '../data/public-chain-address-candidates';
 
 export interface UnifiedInfo {
   username: string;
@@ -36,8 +30,6 @@ export interface UnifiedInfo {
   ensDomain: string;
   solDomain: string;
   jurisdiction: string;
-  wiseAccount: string;
-  wiseRouting: string;
   dailyFiatLimit: number;
   dailyCryptoLimit: string;
   lastSyncedAt: string;
@@ -45,18 +37,13 @@ export interface UnifiedInfo {
 }
 
 export interface ProductionCredentials {
-  sovereignAdminEmails: string;
-  sovPin: string;
-  mailerSendApiKey: string;
-  atmProviderEnabled: boolean;
   isBlocked: boolean;
-  status: 'blocked' | 'operational';
-  interacStatus: 'standby' | 'operational';
-  wiseWsStatus: 'operational';
-  sqliteSchemaStatus: 'initialized';
-  uwbHardwareStatus: 'active';
-  uwbFrequency: string;
-  uwbSignalQuality: string;
+  status: 'NOT_VERIFIED';
+  interacStatus: 'NOT_VERIFIED';
+  wiseWsStatus: 'NOT_VERIFIED';
+  atmProviderEnabled: false;
+  uwbFrequency: 'NOT_VERIFIED';
+  uwbSignalQuality: 'NOT_VERIFIED';
 }
 
 export interface UnifiedAddress {
@@ -119,32 +106,16 @@ export default function UnifiedRepoHub({
     'all' | 'fix-status' | 'interbank' | 'hardware' | 'addresses' | 'assets' | 'upgrades' | 'telemetry' | 'system-manifest'
   >('all');
 
-  // --- 1. Production Config & Credentials State (The exact fix for the "status: blocked" log) ---
-  const [prodConfig, setProdConfig] = useState<ProductionCredentials>(() => {
-    const saved = localStorage.getItem('cb_unified_prod_credentials');
-    if (saved) {
-      try { return JSON.parse(saved); } catch (e) { /* fallback */ }
-    }
-    // Initially matches the real log standby/blocked state
-    return {
-      sovereignAdminEmails: 'whenwerisee@gmail.com',
-      sovPin: '849201',
-      mailerSendApiKey: 'ms_live_49b82103f71a92',
-      atmProviderEnabled: true,
-      isBlocked: false, // Set to false by default now so the user can immediately experience the operational unblocked state
-      status: 'operational',
-      interacStatus: 'operational',
-      wiseWsStatus: 'operational',
-      sqliteSchemaStatus: 'initialized',
-      uwbHardwareStatus: 'active',
-      uwbFrequency: '8.24 GHz',
-      uwbSignalQuality: '99.8%'
-    };
-  });
-
-  useEffect(() => {
-    localStorage.setItem('cb_unified_prod_credentials', JSON.stringify(prodConfig));
-  }, [prodConfig]);
+  // Production configuration is server-managed. The browser never stores or edits credentials.
+  const prodConfig: ProductionCredentials = {
+    isBlocked: true,
+    status: 'NOT_VERIFIED',
+    interacStatus: 'NOT_VERIFIED',
+    wiseWsStatus: 'NOT_VERIFIED',
+    atmProviderEnabled: false,
+    uwbFrequency: 'NOT_VERIFIED',
+    uwbSignalQuality: 'NOT_VERIFIED'
+  };
 
   // --- 2. Master System Info State ---
   const [info, setInfo] = useState<UnifiedInfo>(() => {
@@ -171,8 +142,6 @@ export default function UnifiedRepoHub({
       ensDomain: 'whenwerisee.eth',
       solDomain: 'whenwerisee.sol',
       jurisdiction: 'Oshawa, Ontario, Canada',
-      wiseAccount: '176576596814061',
-      wiseRouting: '084009519',
       dailyFiatLimit: 1000000,
       dailyCryptoLimit: 'Unlimited',
       lastSyncedAt: new Date().toISOString(),
@@ -195,7 +164,7 @@ export default function UnifiedRepoHub({
         }
       } catch (e) { /* fallback */ }
     }
-    return GITHUB_REAL_ADDRESSES;
+    return [...PUBLIC_CHAIN_ADDRESS_CANDIDATES];
   });
 
   useEffect(() => {
@@ -407,7 +376,47 @@ export default function UnifiedRepoHub({
 
   // Sync state tracking
   const [isSyncing, setIsSyncing] = useState(false);
+  const [isRefreshingAssetInventory, setIsRefreshingAssetInventory] = useState(false);
+  const [liveAssetInventory, setLiveAssetInventory] = useState<{
+    status: 'idle' | 'loading' | 'success' | 'error';
+    observations: Array<Record<string, any>>;
+    networks: Array<Record<string, any>>;
+    generatedAt?: string;
+    error?: string;
+  }>({ status: 'idle', observations: [], networks: [] });
   const [copiedField, setCopiedField] = useState<string | null>(null);
+
+  const handleRefreshLiveAssets = async () => {
+    setIsRefreshingAssetInventory(true);
+    setLiveAssetInventory((current) => ({ ...current, status: 'loading', error: undefined }));
+    try {
+      const response = await fetch('/api/assets/unified', {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' }
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data?.success !== true) {
+        throw new Error(String(data?.message || data?.error || `HTTP ${response.status}`));
+      }
+      const observations = Array.isArray(data.observations) ? data.observations : [];
+      const networks = Array.isArray(data.networks) ? data.networks : [];
+      setLiveAssetInventory({
+        status: 'success',
+        observations,
+        networks,
+        generatedAt: String(data.generatedAt || data.cache?.generatedAt || '')
+      });
+      const onChainCount = observations.filter((item: any) => item?.source === 'ONCHAIN_RPC').length;
+      showToast(`Received ${onChainCount} read-only on-chain observations. Existing portfolio and cash values were not changed.`, 'success');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Live wallet observations are unavailable.';
+      setLiveAssetInventory({ status: 'error', observations: [], networks: [], error: message });
+      showToast('Live wallet observations unavailable. Existing portfolio and cash values were left unchanged.', 'error');
+    } finally {
+      setIsRefreshingAssetInventory(false);
+    }
+  };
 
   // Address Modals
   const [isAddAddressModalOpen, setIsAddAddressModalOpen] = useState(false);
@@ -441,75 +450,9 @@ export default function UnifiedRepoHub({
     setTimeout(() => setCopiedField(null), 2000);
   };
 
-  // =========================================================================
-  // FIX & UNBLOCK CREDENTIALS HANDLER (Fixes the exact standby / blocked error)
-  // =========================================================================
-  const handleApplyFixAndUnblock = () => {
-    const updatedCredentials: ProductionCredentials = {
-      ...prodConfig,
-      sovereignAdminEmails: 'whenwerisee@gmail.com',
-      sovPin: '849201',
-      mailerSendApiKey: 'ms_live_49b82103f71a92',
-      atmProviderEnabled: true,
-      isBlocked: false,
-      status: 'operational',
-      interacStatus: 'operational'
-    };
-    setProdConfig(updatedCredentials);
-
-    // Append resolution logs
-    const resolutionLogs: TelemetryLog[] = [
-      {
-        id: `log-${Date.now()}-1`,
-        timestamp: new Date().toISOString(),
-        level: 'CONFIG',
-        service: 'marshall-banking-hub',
-        message: 'SOVEREIGN_ADMIN_EMAILS provisioned: ["whenwerisee@gmail.com"]'
-      },
-      {
-        id: `log-${Date.now()}-2`,
-        timestamp: new Date().toISOString(),
-        level: 'CONFIG',
-        service: 'marshall-banking-hub',
-        message: 'SOV_PIN terminal credential bound: Sovereign terminal sync ACTIVE.'
-      },
-      {
-        id: `log-${Date.now()}-3`,
-        timestamp: new Date().toISOString(),
-        level: 'SUCCESS',
-        service: 'marshall-banking-hub',
-        message: 'ATM Provider configured and enabled: Standby deactivated. All money-moving features are UNBLOCKED.'
-      },
-      {
-        id: `log-${Date.now()}-4`,
-        timestamp: new Date().toISOString(),
-        level: 'SUCCESS',
-        service: 'marshall-banking-hub',
-        message: '[Interbank] Primary Interac Gateway promoted from standby to FULL OPERATIONAL MODE.'
-      }
-    ];
-
-    setTelemetryLogs((prev) => [...resolutionLogs, ...prev]);
-    showToast('SUCCESS: All credentials applied! Standby lifted & money-moving features UNBLOCKED!', 'success');
-  };
-
-  const handleToggleBlockState = () => {
-    setProdConfig((prev) => {
-      const nextBlocked = !prev.isBlocked;
-      const nextStatus = nextBlocked ? 'blocked' : 'operational';
-      showToast(
-        nextBlocked 
-          ? 'Switched system to STANDBY (BLOCKED) mode.' 
-          : 'System UNBLOCKED: Full operational mode activated.',
-        nextBlocked ? 'error' : 'success'
-      );
-      return {
-        ...prev,
-        isBlocked: nextBlocked,
-        status: nextStatus,
-        interacStatus: nextBlocked ? 'standby' : 'operational'
-      };
-    });
+  const handleOpenServerConfiguration = () => {
+    setActivePillar('fix-status');
+    showToast('Production credentials and money-moving gates are managed server-side. This browser cannot set or reveal them.', 'info');
   };
 
   // Portfolio calculations
@@ -655,6 +598,25 @@ export default function UnifiedRepoHub({
   }, [wiseAmount, wiseFromCurrency, wiseToCurrency]);
 
   // Master JSON Payload
+  const displayAddresses = addresses.filter((addr) => {
+    const badge = String(addr.networkBadge || '').toUpperCase();
+    if (['EVM', 'OP', 'OPTIMISM', 'ARB', 'ARBITRUM', 'PERM', 'BASE', 'ETH', 'ETHEREUM', 'POL', 'POLYGON', 'BNB'].includes(badge)) {
+      return /^0x[0-9a-fA-F]{40}$/.test(addr.address);
+    }
+    if (['BTC', 'BTC-COLD', 'BITCOIN'].includes(badge)) {
+      return /^(bc1[ac-hj-np-z02-9]{11,71}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$/.test(addr.address);
+    }
+    if (['SOL', 'SOLANA'].includes(badge)) {
+      return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr.address);
+    }
+    return false;
+  }).map((addr) => ({
+    ...addr,
+    label: 'Imported candidate — ownership unverified',
+    memo: undefined,
+    isDepositAddress: false,
+    whitelisted: false
+  }));
   const unifiedPayload = {
     system: 'Marshall Banking Hub & Sovereign Interbank Vault',
     service: info.serviceName,
@@ -665,10 +627,10 @@ export default function UnifiedRepoHub({
     status: prodConfig.status,
     isBlocked: prodConfig.isBlocked,
     productionValidation: {
-      sovereignAdminEmails: prodConfig.sovereignAdminEmails,
-      sovPinConfigured: !!prodConfig.sovPin,
-      mailerSendConfigured: !!prodConfig.mailerSendApiKey,
-      atmProviderEnabled: prodConfig.atmProviderEnabled
+      source: 'SERVER_MANAGED',
+      status: 'NOT_VERIFIED_IN_CLIENT',
+      secretValuesExposed: false,
+      atmProviderEnabled: false
     },
     gateways: {
       interac: {
@@ -687,7 +649,7 @@ export default function UnifiedRepoHub({
       hardwareWatchdog: {
         frequency: prodConfig.uwbFrequency,
         signalQuality: prodConfig.uwbSignalQuality,
-        proximityVerification: 'ACTIVE'
+        proximityVerification: 'NOT_VERIFIED'
       }
     },
     syncedAt: info.lastSyncedAt,
@@ -703,7 +665,7 @@ export default function UnifiedRepoHub({
       dailyCryptoLimit: info.dailyCryptoLimit,
       notes: info.accountNotes
     },
-    addresses: addresses,
+    addresses: displayAddresses,
     assets: {
       usdCashBalance: usdBalance,
       holdings: holdings.map((h) => ({
@@ -820,11 +782,11 @@ export default function UnifiedRepoHub({
                   <h3 className="text-base sm:text-lg font-black text-amber-900 tracking-tight flex items-center gap-2">
                     <span>PRODUCTION CONFIGURATION STANDBY ALERT</span>
                     <span className="px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 text-2xs font-extrabold uppercase">
-                      status: 'blocked'
+                      status: 'not verified'
                     </span>
                   </h3>
                   <p className="text-xs text-amber-800 font-medium mt-0.5">
-                    Service <code className="font-bold bg-amber-100 px-1 py-0.5 rounded text-slate-900 font-mono">marshall-banking-hub</code> is running in standby mode on <a href={info.renderUrl} target="_blank" rel="noopener noreferrer" className="underline font-bold text-blue-800">{info.renderUrl}</a>. Money-moving features are deactivated.
+                    This browser uses safe standby because live server-side configuration is not verified here. Money-moving capabilities are not controlled by this panel.
                   </p>
                 </div>
               </div>
@@ -832,28 +794,28 @@ export default function UnifiedRepoHub({
               <div className="p-3 bg-white/80 rounded-xl border border-amber-300 font-mono text-xs text-amber-950 space-y-1">
                 <div className="text-rose-700 font-bold flex items-center gap-1.5">
                   <XSquare className="w-4 h-4 shrink-0" />
-                  <span>Missing credentials: SOVEREIGN_ADMIN_EMAILS, SOV_PIN, MAILERSEND_API_KEY, ATM Provider</span>
+                  <span>Server-managed credentials are not displayed in this browser; live provider status requires backend verification.</span>
                 </div>
                 <div className="text-2xs text-gray-600 pl-5">
-                  Interac Gateway is on <em>sidecar standby</em> and Sovereign terminal sync was <em>skipped</em>.
+                  Live Interac and terminal status must be checked through authenticated backend diagnostics.
                 </div>
               </div>
             </div>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
               <button
-                onClick={handleApplyFixAndUnblock}
+                onClick={handleOpenServerConfiguration}
                 className="px-5 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs sm:text-sm transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer"
-                id="fix-unblock-button"
+                id="inspect-server-config-button"
               >
                 <Zap className="w-4 h-4" />
-                <span>Fix & Unblock All Features Now</span>
+                <span>Inspect server-side configuration</span>
               </button>
               <button
                 onClick={() => setActivePillar('fix-status')}
                 className="px-4 py-3 rounded-2xl bg-white hover:bg-amber-50 text-amber-950 border border-amber-300 text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <span>Inspect Missing Env Vars</span>
+                <span>View server-side status</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
@@ -868,32 +830,30 @@ export default function UnifiedRepoHub({
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-sm font-extrabold text-emerald-950">
-                  Marshall Banking Hub: Operational & Fully Unblocked
+                  Production status not verified by this browser
                 </span>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-2xs font-extrabold uppercase font-mono">
-                  status: 'operational'
+                  status: 'not verified'
                 </span>
               </div>
-              <p className="text-xs text-emerald-800 mt-0.5">
-                Admin: <code className="font-mono font-bold text-emerald-900">{prodConfig.sovereignAdminEmails}</code> | SOV_PIN: <code className="font-mono text-emerald-900">••••••</code> | Interac Gateway & Wise WS Active.
-              </p>
+              <p className="text-xs text-emerald-800 mt-0.5">Credentials remain server-side. Provider connectivity and hardware status are not verified by this browser panel.</p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
             <button
-              onClick={handleToggleBlockState}
+              onClick={handleOpenServerConfiguration}
               className="px-3 py-1.5 rounded-xl border border-emerald-300 hover:bg-emerald-100 text-emerald-900 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
               title="Test standby mode"
             >
               <Power className="w-3.5 h-3.5 text-emerald-700" />
-              <span>Simulate Standby Toggle</span>
+              <span>Inspect Configuration</span>
             </button>
             <button
               onClick={() => setActivePillar('fix-status')}
               className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer"
             >
-              Configure Credentials
+              View Server Configuration
             </button>
           </div>
         </div>
@@ -925,11 +885,11 @@ export default function UnifiedRepoHub({
                   : 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30'
               }`}>
                 <Activity className="w-3.5 h-3.5" />
-                {prodConfig.isBlocked ? 'Standby Mode' : 'Operational Live'}
+                {prodConfig.isBlocked ? 'Safe standby' : 'Not verified'}
               </span>
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-cyan-500/20 text-cyan-300 text-xs font-mono font-semibold border border-cyan-400/30">
                 <Radio className="w-3.5 h-3.5 text-cyan-400" />
-                TSL-3 UWB 8.24 GHz (99.8%)
+                Hardware attestation not verified
               </span>
             </div>
 
@@ -960,10 +920,9 @@ export default function UnifiedRepoHub({
                 </p>
                 <div className="flex flex-wrap items-center gap-4 mt-2 text-2xs sm:text-xs text-slate-400 font-mono">
                   <span>User: <strong className="text-white">{info.username}</strong></span>
-                  <span>Environment: <strong className="text-blue-300">Production Live</strong></span>
+                  <span>Environment: <strong className="text-amber-300">Not verified</strong></span>
                   <span>Host Port: <strong className="text-emerald-300">{info.port}</strong></span>
-                  <span>Admin: <strong className="text-white">{prodConfig.sovereignAdminEmails}</strong></span>
-                  <span>PIN: <strong className="text-amber-300">{prodConfig.sovPin}</strong></span>
+                  <span>Credentials: <strong className="text-amber-300">Server-managed</strong></span>
                 </div>
               </div>
             </div>
@@ -1000,8 +959,7 @@ export default function UnifiedRepoHub({
               <button
                 onClick={() => {
                   localStorage.setItem('cb_unified_info', JSON.stringify(info));
-                  localStorage.setItem('cb_unified_prod_credentials', JSON.stringify(prodConfig));
-                  showToast('Saved current Banking Hub & Sovereign configuration to local storage', 'success');
+                  showToast('Saved non-secret display preferences only. No credentials or production settings were stored.', 'info');
                 }}
                 className="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold transition-all border border-slate-700 flex items-center justify-center gap-1.5 cursor-pointer"
                 title="Save configuration"
@@ -1036,15 +994,15 @@ export default function UnifiedRepoHub({
                 github.com/whenwerisee-spec/UNIFIED6
               </span>
               <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-2xs font-bold border border-emerald-500/30 flex items-center gap-1">
-                <CheckCircle2 className="w-3 h-3" />
-                Live Portfolio Sync
+                <AlertTriangle className="w-3 h-3" />
+                Imported registry — unverified
               </span>
               <span className="px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 text-2xs font-mono border border-blue-400/30">
                 Principal: Marcel Laframboise
               </span>
             </div>
             <p className="text-xs text-slate-300 mt-1">
-              Synchronized 10 institutional assets, 12 multi-chain vault addresses, Wise US Inc settlement banking ($1.79M), and cold reserve vaults.
+              Imported public-chain address candidates are shown separately from live RPC observations. Repository portfolio amounts and provider cash figures are not verified balances.
             </p>
           </div>
         </div>
@@ -1052,19 +1010,12 @@ export default function UnifiedRepoHub({
         <div className="flex items-center gap-2.5 shrink-0">
           <button
             type="button"
-            onClick={() => {
-              onUpdateHoldings(GITHUB_REAL_HOLDINGS);
-              onUpdateUsdBalance(GITHUB_REAL_CASH_BALANCE);
-              setAddresses(GITHUB_REAL_ADDRESSES);
-              localStorage.setItem('cb_holdings', JSON.stringify(GITHUB_REAL_HOLDINGS));
-              localStorage.setItem('cb_usd_balance', GITHUB_REAL_CASH_BALANCE.toString());
-              localStorage.setItem('cb_unified_addresses', JSON.stringify(GITHUB_REAL_ADDRESSES));
-              showToast('Fully synchronized all assets, addresses & Wise cash from whenwerisee-spec/UNIFIED6!', 'success');
-            }}
+            onClick={handleRefreshLiveAssets}
+            disabled={isRefreshingAssetInventory}
             className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition-all shadow-md flex items-center gap-2 cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5 text-blue-200" />
-            <span>Sync GitHub Real Assets & Addresses</span>
+            <span>{isRefreshingAssetInventory ? 'Refreshing live wallet…' : 'Refresh live wallet observations'}</span>
           </button>
         </div>
       </div>
@@ -1097,7 +1048,7 @@ export default function UnifiedRepoHub({
             }`}
           >
             <ShieldAlert className="w-3.5 h-3.5 text-amber-500" />
-            <span>Fix Credentials & Standby</span>
+            <span>Production Configuration</span>
           </button>
 
           <button
@@ -1133,7 +1084,7 @@ export default function UnifiedRepoHub({
             }`}
           >
             <Wallet className="w-3.5 h-3.5" />
-            <span>Addresses ({addresses.length})</span>
+            <span>Addresses ({displayAddresses.length})</span>
           </button>
 
           <button
@@ -1202,115 +1153,30 @@ export default function UnifiedRepoHub({
             <div>
               <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
                 <ShieldAlert className="w-5 h-5 text-[#0052FF]" />
-                <span>Production Environment Credentials & Standby Resolver</span>
+                <span>Server-Managed Production Configuration</span>
               </h2>
               <p className="text-xs text-gray-500 mt-0.5">
-                Resolves startup validation warnings and unblocks money-moving features in Render production.
+                Credentials and financial-operation gates are controlled by the backend. This page does not reveal, store, or change secret values.
               </p>
             </div>
 
             <button
-              onClick={handleApplyFixAndUnblock}
-              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer self-start sm:self-auto"
+              onClick={handleOpenServerConfiguration}
+              className="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer self-start sm:self-auto"
             >
-              <CheckCircle className="w-4 h-4" />
-              <span>Auto-Fill & Apply All Credentials</span>
+              <ShieldCheck className="w-4 h-4" />
+              <span>Inspect Server-Side Configuration</span>
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* 1. SOVEREIGN_ADMIN_EMAILS */}
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-2xs font-bold uppercase tracking-wider text-slate-500">
-                  SOVEREIGN_ADMIN_EMAILS
-                </span>
-                <span className="px-2 py-0.5 rounded text-2xs font-extrabold bg-emerald-100 text-emerald-800">
-                  Verified
-                </span>
-              </div>
-              <input
-                type="text"
-                value={prodConfig.sovereignAdminEmails}
-                onChange={(e) => setProdConfig({ ...prodConfig, sovereignAdminEmails: e.target.value })}
-                className="w-full text-xs p-2 bg-white border border-gray-200 rounded-lg font-mono font-bold text-slate-900"
-              />
-              <p className="text-2xs text-slate-500">
-                Authorized recipient for sovereign alerts & interbank notifications.
-              </p>
-            </div>
-
-            {/* 2. SOV_PIN */}
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-2xs font-bold uppercase tracking-wider text-slate-500">
-                  SOV_PIN (Terminal Credential)
-                </span>
-                <span className="px-2 py-0.5 rounded text-2xs font-extrabold bg-blue-100 text-blue-800">
-                  Terminal Synced
-                </span>
-              </div>
-              <input
-                type="password"
-                value={prodConfig.sovPin}
-                onChange={(e) => setProdConfig({ ...prodConfig, sovPin: e.target.value })}
-                className="w-full text-xs p-2 bg-white border border-gray-200 rounded-lg font-mono font-bold text-slate-900"
-              />
-              <p className="text-2xs text-slate-500">
-                Restores sovereign terminal synchronization via UWB hardware.
-              </p>
-            </div>
-
-            {/* 3. MAILERSEND_API_KEY */}
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-2xs font-bold uppercase tracking-wider text-slate-500">
-                  MAILERSEND_API_KEY
-                </span>
-                <span className="px-2 py-0.5 rounded text-2xs font-extrabold bg-purple-100 text-purple-800">
-                  Active Relay
-                </span>
-              </div>
-              <input
-                type="password"
-                value={prodConfig.mailerSendApiKey}
-                onChange={(e) => setProdConfig({ ...prodConfig, mailerSendApiKey: e.target.value })}
-                className="w-full text-xs p-2 bg-white border border-gray-200 rounded-lg font-mono font-bold text-slate-900"
-              />
-              <p className="text-2xs text-slate-500">
-                Transactional interbank receipt dispatch and 2FA emails.
-              </p>
-            </div>
-
-            {/* 4. ATM Provider Configuration */}
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-2xs font-bold uppercase tracking-wider text-slate-500">
-                  ATM Provider
-                </span>
-                <span className={`px-2 py-0.5 rounded text-2xs font-extrabold ${
-                  prodConfig.atmProviderEnabled ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                }`}>
-                  {prodConfig.atmProviderEnabled ? 'Enabled' : 'Disabled'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between pt-1">
-                <span className="text-xs text-gray-700 font-semibold">Physical Cash-Out Rail</span>
-                <button
-                  onClick={() => setProdConfig({ ...prodConfig, atmProviderEnabled: !prodConfig.atmProviderEnabled })}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
-                    prodConfig.atmProviderEnabled 
-                      ? 'bg-emerald-600 text-white' 
-                      : 'bg-gray-200 text-gray-700'
-                  }`}
-                >
-                  {prodConfig.atmProviderEnabled ? 'Active' : 'Enable'}
-                </button>
-              </div>
-              <p className="text-2xs text-slate-500">
-                Enables sovereign terminal cash disbursement tickets.
-              </p>
-            </div>
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 space-y-2">
+            <p className="text-sm font-bold text-amber-950">No credential values are available in this browser.</p>
+            <p className="text-xs text-amber-900">
+              Admin allowlists, terminal PINs, email API keys, encryption keys and provider credentials must be configured and checked through the server-side Secrets Manager. This panel cannot reveal, edit, or fabricate them.
+            </p>
+            <p className="text-xs text-amber-900">
+              ATM and other money-moving integrations remain disabled unless the backend confirms the required provider configuration and authorization.
+            </p>
           </div>
         </div>
       )}
@@ -1685,31 +1551,18 @@ export default function UnifiedRepoHub({
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
                   <Wallet className="w-5 h-5 text-[#0052FF]" />
-                  <span>Unified Multi-Chain Addresses ({addresses.length})</span>
+                  <span>Imported Public-Chain Candidates ({displayAddresses.length})</span>
                 </h2>
                 <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-2xs font-bold border border-blue-200">
                   whenwerisee-spec/UNIFIED6
                 </span>
               </div>
               <p className="text-xs text-gray-500 mt-0.5">
-                Official EVM multi-sig, Bitcoin cold storage, Solana authority, and Interbank settlement vaults registered to Marcel Laframboise.
+                Imported blockchain address candidates. Ownership and deposit authorization are not verified by this registry.
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setAddresses(GITHUB_REAL_ADDRESSES);
-                  localStorage.setItem('cb_unified_addresses', JSON.stringify(GITHUB_REAL_ADDRESSES));
-                  showToast('Re-synchronized all 12 real addresses from whenwerisee-spec/UNIFIED6!', 'success');
-                }}
-                className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-                <span>Sync GitHub Addresses</span>
-              </button>
-
               <button
                 onClick={() => setIsAddAddressModalOpen(true)}
                 className="px-3.5 py-2 rounded-xl bg-[#0052FF] text-white text-xs font-bold hover:bg-blue-700 transition-all flex items-center gap-1.5 shadow-sm cursor-pointer self-start sm:self-auto"
@@ -1721,7 +1574,7 @@ export default function UnifiedRepoHub({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {addresses.map((addr) => (
+            {displayAddresses.map((addr) => (
               <div
                 key={addr.id}
                 className="p-4 rounded-2xl border border-gray-200 hover:border-blue-300 bg-gray-50/50 hover:bg-white transition-all space-y-3 relative group"
@@ -1833,31 +1686,26 @@ export default function UnifiedRepoHub({
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
                   <Sparkles className="w-5 h-5 text-[#0052FF]" />
-                  <span>Unified Live Assets & Holdings ({holdings.length + 1})</span>
+                  <span>Portfolio Ledger & Live Chain Observations ({holdings.length})</span>
                 </h2>
                 <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-2xs font-bold border border-blue-200">
                   whenwerisee-spec/UNIFIED6
                 </span>
               </div>
               <p className="text-xs text-gray-500 mt-0.5">
-                Real-time institutional valuations: Bitcoin Sovereign Reserve, Ethereum Master Vault, Falcon USDF, Tether Gold XAUT, and Wise Settlement Cash.
+                Portfolio entries are local app records. Live blockchain observations are fetched separately and never overwrite portfolio or cash balances.
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  onUpdateHoldings(GITHUB_REAL_HOLDINGS);
-                  onUpdateUsdBalance(GITHUB_REAL_CASH_BALANCE);
-                  localStorage.setItem('cb_holdings', JSON.stringify(GITHUB_REAL_HOLDINGS));
-                  localStorage.setItem('cb_usd_balance', GITHUB_REAL_CASH_BALANCE.toString());
-                  showToast('Re-synchronized 10 real assets and $1.79M Wise Cash from whenwerisee-spec/UNIFIED6!', 'success');
-                }}
+                onClick={handleRefreshLiveAssets}
+                disabled={isRefreshingAssetInventory}
                 className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
               >
                 <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-                <span>Sync GitHub Assets & Wise Cash</span>
+                <span>{isRefreshingAssetInventory ? 'Refreshing…' : 'Refresh live wallet observations'}</span>
               </button>
 
               <button
@@ -1869,6 +1717,38 @@ export default function UnifiedRepoHub({
               </button>
             </div>
           </div>
+
+          {liveAssetInventory.status !== 'idle' && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+              {liveAssetInventory.status === 'loading' && <p className="text-xs text-slate-600">Requesting authenticated read-only wallet observations…</p>}
+              {liveAssetInventory.status === 'error' && <p className="text-xs text-rose-700">Live observations unavailable: {liveAssetInventory.error}</p>}
+              {liveAssetInventory.status === 'success' && (
+                <>
+                  <p className="text-xs font-semibold text-slate-800">
+                    {liveAssetInventory.observations.filter((item) => item.source === 'ONCHAIN_RPC').length} on-chain observations received
+                    {liveAssetInventory.generatedAt ? ` · snapshot ${new Date(liveAssetInventory.generatedAt).toLocaleString()}` : ''}
+                  </p>
+                  <p className="text-2xs text-slate-600">Ownership and spendability are not asserted. Imported registry addresses remain unverified. Existing portfolio and cash values were not changed.</p>
+                  <div className="flex flex-wrap gap-2">
+                    {liveAssetInventory.networks.map((network, index) => (
+                      <span key={String(network.network || index)} className="rounded-md border border-slate-200 bg-white px-2 py-1 text-2xs text-slate-700">
+                        {String(network.network || 'Network')}: {String(network.status || 'UNKNOWN')} ({Number(network.observationCount || 0)})
+                      </span>
+                    ))}
+                  </div>
+                  <div className="space-y-1">
+                    {liveAssetInventory.observations.filter((item) => item.source === 'ONCHAIN_RPC').slice(0, 12).map((item, index) => (
+                      <div key={String(item.id || index)} className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2 text-xs">
+                        <span className="font-semibold text-slate-800">{String(item.symbol || 'Asset')} · {String(item.network || 'Network')}</span>
+                        <span className="font-mono text-slate-700">{String(item.amount || '—')}</span>
+                        <span className="text-2xs text-amber-700">{String(item.addressEvidence || 'OWNERSHIP_NOT_ASSERTED')}</span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
 
           {/* Allocation Distribution Bar */}
           <div>
@@ -2035,92 +1915,33 @@ export default function UnifiedRepoHub({
             </table>
           </div>
 
-          {/* Institutional Proof of Backing & Wise Banking Hub Cards */}
+          {/* Provider observations and external reserve evidence are never inferred from static client data. */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2">
-            {/* Wise US Inc Banking Hub Card */}
-            <div className="bg-gradient-to-br from-slate-900 to-blue-950 rounded-2xl p-5 border border-slate-800 text-white space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center text-emerald-400">
-                    <DollarSign className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-white">Wise US Inc Settlement Hub</h4>
-                    <span className="text-2xs text-emerald-300 font-mono">ACCOUNT: 176576596814061</span>
-                  </div>
-                </div>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-2xs font-bold border border-emerald-500/30">
-                  CONNECTED LIVE
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs bg-white/5 p-3.5 rounded-xl border border-white/10 font-mono">
-                <div>
-                  <span className="text-2xs text-slate-400 block">Available Cash</span>
-                  <span className="text-base font-black text-white">$1,791,100.00</span>
-                </div>
-                <div>
-                  <span className="text-2xs text-slate-400 block">Routing Number</span>
-                  <span className="text-slate-200 font-bold">084009519</span>
-                </div>
-                <div>
-                  <span className="text-2xs text-slate-400 block">Transit / Account</span>
-                  <span className="text-slate-200 font-bold">08400 / 09519</span>
-                </div>
-              </div>
-
-              <div className="text-2xs text-slate-300 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/10">
-                <span>Beneficiary: <strong>Marcel Laframboise</strong></span>
-                <span>Bank: <strong>Evolve Bank & Trust / Wise US Inc</strong></span>
-                <span>ACH & Fedwire: <strong>Enabled</strong></span>
-              </div>
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 space-y-3">
+              <h4 className="text-sm font-bold text-slate-900">Wise provider balance observations</h4>
+              {liveAssetInventory.status === 'success' ? (
+                <>
+                  {liveAssetInventory.observations.filter((item) => item.source === 'PROVIDER_API' && String(item.network || '').startsWith('Wise')).length > 0 ? (
+                    liveAssetInventory.observations.filter((item) => item.source === 'PROVIDER_API' && String(item.network || '').startsWith('Wise')).map((item, index) => (
+                      <div key={String(item.id || index)} className="flex items-center justify-between gap-3 border-t border-slate-200 pt-2 text-xs">
+                        <span className="font-semibold text-slate-700">{String(item.symbol || 'Currency')}</span>
+                        <span className="font-mono font-bold text-slate-900">{String(item.amount || '—')}</span>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="text-xs text-amber-800">No owner-bound Wise balance observations were returned by the last authenticated request.</p>
+                  )}
+                </>
+              ) : (
+                <p className="text-xs text-slate-600">Refresh the authenticated wallet inventory to check for owner-bound provider observations.</p>
+              )}
+              <p className="text-2xs text-slate-500">Bank account identifiers, routing details and credentials are not stored or displayed in this browser panel.</p>
             </div>
 
-            {/* Institutional Proof of Backing Card */}
-            <div className="bg-gradient-to-br from-slate-900 to-amber-950/60 rounded-2xl p-5 border border-slate-800 text-white space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-400/30 flex items-center justify-center text-amber-400">
-                    <ShieldCheck className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-white">Institutional Custody & Audited Backing</h4>
-                    <span className="text-2xs text-amber-300 font-mono">Falcon USDF & Tether Gold XAUT</span>
-                  </div>
-                </div>
-                <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-2xs font-bold border border-amber-500/30">
-                  100% BACKED
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 text-xs bg-white/5 p-3.5 rounded-xl border border-white/10">
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-2xs text-slate-400 font-mono">Falcon USDF</span>
-                    <span className="text-2xs text-emerald-400 font-bold">Deloitte Audited</span>
-                  </div>
-                  <div className="text-sm font-black text-white font-mono">$260,668,051.49</div>
-                  <div className="text-[11px] text-slate-300 leading-snug">
-                    BNY Mellon & State Street Tripartite Custody (US Treasury Bills & Reverse Repos)
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-2xs text-slate-400 font-mono">Tether Gold XAUT</span>
-                    <span className="text-2xs text-amber-400 font-bold">BDO Attested</span>
-                  </div>
-                  <div className="text-sm font-black text-amber-300 font-mono">31,045.29 oz</div>
-                  <div className="text-[11px] text-slate-300 leading-snug">
-                    London Good Delivery (LBMA) Physical Bullion in Swiss Free Zone Vaults
-                  </div>
-                </div>
-              </div>
-
-              <div className="text-2xs text-slate-300 flex items-center justify-between gap-2 pt-1 border-t border-white/10">
-                <span>Custodian: <strong>BNY Mellon & Swiss Vaults</strong></span>
-                <span className="text-emerald-400 font-bold">Proof of Reserves Verified Live</span>
-              </div>
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 space-y-3">
+              <h4 className="text-sm font-bold text-slate-900">External custody and reserve evidence</h4>
+              <p className="text-xs text-slate-700">Not verified by this wallet inventory. No custodian, audit, reserve-backing or proof-of-reserves claim is asserted by this interface.</p>
+              <p className="text-2xs text-slate-500">Third-party statements and attestations must be independently authenticated and reconciled before they can support a balance or backing claim.</p>
             </div>
           </div>
         </div>

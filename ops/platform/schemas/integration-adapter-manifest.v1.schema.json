@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://unified7.invalid/schemas/integration-adapter-manifest.v1.json",
+  "title": "UNIFIED7 Integration Adapter Manifest",
+  "description": "Design-time manifest for a reviewed adapter. A valid manifest does not grant runtime permissions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "version",
+    "displayName",
+    "description",
+    "capabilities",
+    "dataClasses",
+    "requiredPermissions",
+    "credentialRefs",
+    "networkEgress",
+    "licence",
+    "source",
+    "versionPin"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(\\.[a-z0-9-]+)+$",
+      "maxLength": 160
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z.-]+)?$"
+    },
+    "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "description": { "type": "string", "minLength": 1, "maxLength": 1000 },
+    "capabilities": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^(read|write|submit|admin)\\.[a-z][a-z0-9.-]*$",
+        "maxLength": 120
+      }
+    },
+    "dataClasses": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "public",
+          "confidential",
+          "personal",
+          "financial",
+          "authentication",
+          "cryptographic"
+        ]
+      }
+    },
+    "requiredPermissions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 160 }
+    },
+    "credentialRefs": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^secretref://[a-zA-Z0-9._/-]+$",
+        "maxLength": 240
+      }
+    },
+    "networkEgress": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["host", "port", "protocol"],
+        "properties": {
+          "host": {
+            "type": "string",
+            "pattern": "^(?=.{1,253}$)(?!-)[a-zA-Z0-9.-]+(?<!-)$"
+          },
+          "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+          "protocol": { "enum": ["https", "wss", "tcp"] }
+        }
+      }
+    },
+    "webhook": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["signatureScheme", "replayProtection"],
+      "properties": {
+        "signatureScheme": {
+          "enum": ["hmac-sha256", "ed25519", "provider-defined"]
+        },
+        "timestampToleranceSeconds": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 900
+        },
+        "replayProtection": { "const": true },
+        "rotationProcedure": { "type": "string", "maxLength": 1000 }
+      }
+    },
+    "healthCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "claim"],
+      "properties": {
+        "kind": { "enum": ["local-process", "authenticated-provider", "unauthenticated-reachability"] },
+        "claim": { "type": "string", "minLength": 1, "maxLength": 300 }
+      }
+    },
+    "licence": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "source": { "type": "string", "format": "uri", "pattern": "^https://(github\\.com|gitlab\\.com)/" },
+    "versionPin": { "type": "string", "minLength": 7, "maxLength": 128 },
+    "reviewedAt": { "type": "string", "format": "date-time" }
+  }
+}

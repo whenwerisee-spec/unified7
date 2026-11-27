@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readEncryptedUnifiedAssetSnapshot, saveEncryptedUnifiedAssetSnapshots } from '../src/lib/unified-asset-snapshot-store';
@@ -19,7 +19,30 @@ async function main() {
     assert.equal(userA?.snapshot.success, true);
     assert.equal(userA?.snapshot.observations[0].amount, '1.25');
     assert.equal(await readEncryptedUnifiedAssetSnapshot('userB'), null, 'A user must not read another user snapshot.');
-    console.log('PASS: unified asset snapshots are encrypted at rest and isolated by user ID.');
+
+    await saveEncryptedUnifiedAssetSnapshots({
+      generatedAt: new Date(Date.now() - 21 * 60 * 1000).toISOString(),
+      users: { userA: { success: true, observations: [] } }
+    });
+    assert.equal(await readEncryptedUnifiedAssetSnapshot('userA'), null,
+      'Snapshots older than the 20-minute default freshness window must be rejected.');
+
+    await saveEncryptedUnifiedAssetSnapshots({
+      generatedAt: new Date(Date.now() + 60 * 1000).toISOString(),
+      users: { userA: { success: true, observations: [] } }
+    });
+    assert.equal(await readEncryptedUnifiedAssetSnapshot('userA'), null,
+      'Future-dated snapshots must be rejected.');
+
+    await saveEncryptedUnifiedAssetSnapshots(payload);
+    const validRecord = await readFile(path, 'utf8');
+    const tampered = JSON.parse(validRecord);
+    tampered.ciphertext = (tampered.ciphertext[0] === 'A' ? 'B' : 'A') + tampered.ciphertext.slice(1);
+    await writeFile(path, JSON.stringify(tampered), { mode: 0o600 });
+    assert.equal(await readEncryptedUnifiedAssetSnapshot('userA'), null,
+      'Authenticated-encryption tampering must never return a snapshot.');
+
+    console.log('PASS: encrypted snapshots isolate users, enforce freshness and reject tampering.');
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

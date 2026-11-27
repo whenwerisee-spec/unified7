@@ -3,7 +3,7 @@ import { authenticateSession } from './auth-session.js';
 import { db } from '../src/db/ledger.js';
 import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync.js';
 import { getSortedEndpointsForChain } from '../src/lib/rpc-fallback.js';
-import { buildUnifiedAssetSnapshot } from '../src/lib/unified-asset-registry.js';
+import { buildUnifiedAssetSnapshot, isOnChainObservationValuationEligible } from '../src/lib/unified-asset-registry.js';
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from '../src/lib/bitcoin-utxo-audit.js';
 import { scanSolanaWallet } from '../src/lib/solana-wallet-scan.js';
 import { enrichAssetPrices } from '../src/lib/unified-asset-pricing.js';
@@ -48,8 +48,9 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
     const importedOwnerUserId = String(process.env.UNIFIED_ASSET_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
     const importedOwnerEmail = String(process.env.UNIFIED_ASSET_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
     const allowImportedRegistry = Boolean(
-      (importedOwnerUserId && String(req.user.id) === importedOwnerUserId) ||
-      (importedOwnerEmail && String(req.user.email || '').trim().toLowerCase() === importedOwnerEmail)
+      (importedOwnerUserId || importedOwnerEmail) &&
+      (!importedOwnerUserId || String(req.user.id) === importedOwnerUserId) &&
+      (!importedOwnerEmail || String(req.user.email || '').trim().toLowerCase() === importedOwnerEmail)
     );
     const evmTargets = allowImportedRegistry ? mergeEvmWatchTargets(buildEvmWatchTargets(), userWalletTargets) : userWalletTargets;
     const evmScans = await scanConfiguredEvmWatchlist(evmTargets);
@@ -73,8 +74,9 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
 
     const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
     const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
-    const isWiseOwner = Boolean((ownerUserId && String(req.user.id) === ownerUserId) ||
-      (ownerEmail && String(req.user.email || '').trim().toLowerCase() === ownerEmail));
+    const isWiseOwner = Boolean((ownerUserId || ownerEmail) &&
+      (!ownerUserId || String(req.user.id) === ownerUserId) &&
+      (!ownerEmail || String(req.user.email || '').trim().toLowerCase() === ownerEmail));
     let wiseProviderBalances: Array<{ provider: string; profileType: string; currency: string; amount: number; observedAt: string }> = [];
     if (isWiseOwner) {
       try {
@@ -95,7 +97,7 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
       wiseProviderBalances
     );
     const pricing = await enrichAssetPrices(snapshot.observations);
-    const onChainPriced = pricing.observations.filter((item) => item.source === 'ONCHAIN_RPC');
+    const onChainPriced = pricing.observations.filter(isOnChainObservationValuationEligible);
     const allOnChainPriced = onChainPriced.length > 0 && onChainPriced.every((item) => item.priceUsd !== null && Number.isFinite(Number(item.amount)));
     const onChainUsdTotal = allOnChainPriced ? onChainPriced.reduce((sum, item) => sum + Number(item.amount) * Number(item.priceUsd), 0) : null;
 
@@ -105,7 +107,7 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
       limitations: [
         'Provider-held balances require explicit owner binding and live provider responses.',
         'Imported addresses remain unverified and are excluded from on-chain valuation.',
-        'Automatic ERC-20 discovery requires an Alchemy-compatible indexed RPC; otherwise configured watch contracts only.',
+        'Automatic ERC-20 discovery uses Alchemy indexed RPC when available, then optional Blockscout Pro indexing on Ethereum, Optimism, BNB Smart Chain and Arbitrum. Base and Polygon are excluded from the configured Blockscout Pro tier; without Alchemy indexing they require configured watch contracts. If neither indexer is available, token discovery is limited to configured contracts and is reported as unavailable.',
         'Bitcoin and Solana scans use public addresses stored on authenticated wallet records and configured networks.',
         'Prices may be partial/rate-limited; missing prices remain null.',
         'Internal ledger/provider fiat are excluded from on-chain valuation to avoid double counting.',

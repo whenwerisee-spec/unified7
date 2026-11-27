@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { buildUnifiedAssetSnapshot } from '../src/lib/unified-asset-registry';
+import { readFileSync } from 'node:fs';
+import { buildUnifiedAssetSnapshot, isOnChainObservationValuationEligible } from '../src/lib/unified-asset-registry';
 
 const snapshot = buildUnifiedAssetSnapshot(
   [
@@ -25,7 +26,8 @@ const snapshot = buildUnifiedAssetSnapshot(
       providerObservedAt: '2026-11-26T00:00:00.000Z', evidence: 'RPC_READ_AT_BLOCK',
       addressEvidence: 'IMPORTED_REGISTRY_UNVERIFIED'
     }],
-    errors: []
+    errors: [],
+    tokenDiscoveryProviders: ['BLOCKSCOUT']
   }],
   [],
   [],
@@ -44,8 +46,41 @@ assert.equal(snapshot.ownership, 'NOT_ASSERTED');
 assert.equal(snapshot.spendability, 'NOT_ASSERTED');
 assert.notEqual(snapshot.observations[0].source, snapshot.observations[2].source);
 assert.equal(snapshot.observations[3].source, 'IMPORTED_REGISTRY');
+assert.equal(isOnChainObservationValuationEligible(snapshot.observations[2]), true,
+  'Authenticated wallet observations may be included in on-chain valuation when priced.');
+assert.equal(isOnChainObservationValuationEligible(snapshot.observations[3]), false,
+  'Imported-only watch candidates must never be included in on-chain valuation.');
 assert.equal(snapshot.observations[3].addressEvidence, 'IMPORTED_REGISTRY_UNVERIFIED');
 assert.equal(snapshot.observations[4].source, 'PROVIDER_API');
 assert.equal(snapshot.observations[4].symbol, 'CAD');
 assert.equal(snapshot.observations[4].evidence, 'WISE_LIVE_BALANCE_API');
+assert.deepEqual(snapshot.networks[0].tokenDiscoveryProviders, ['BLOCKSCOUT']);
+const workerSource = readFileSync(new URL('../src/lib/unified-asset-sync-worker.ts', import.meta.url), 'utf8');
+const assetApiSource = readFileSync(new URL('../api/unified-assets-api.ts', import.meta.url), 'utf8');
+assert.match(assetApiSource, /\(importedOwnerUserId \|\| importedOwnerEmail\)/,
+  'Live asset API must require at least one configured imported-registry owner binding.');
+assert.match(assetApiSource, /!importedOwnerUserId \|\| String\(req\.user\.id\) === importedOwnerUserId/,
+  'Live asset API must match a configured imported-registry owner ID when present.');
+assert.match(assetApiSource, /!importedOwnerEmail \|\| String\(req\.user\.email \|\| ''\)\.trim\(\)\.toLowerCase\(\) === importedOwnerEmail/,
+  'Live asset API must match a configured imported-registry owner email when present.');
+assert.match(assetApiSource, /\(ownerUserId \|\| ownerEmail\)/,
+  'Live Wise balance API must require at least one configured owner binding.');
+assert.match(assetApiSource, /!ownerUserId \|\| String\(req\.user\.id\) === ownerUserId/,
+  'Live Wise balance API must match a configured owner ID when present.');
+assert.match(assetApiSource, /!ownerEmail \|\| String\(req\.user\.email \|\| ''\)\.trim\(\)\.toLowerCase\(\) === ownerEmail/,
+  'Live Wise balance API must match a configured owner email when present.');
+assert.match(workerSource, /filter\(isOnChainObservationValuationEligible\)/,
+  'The background worker must apply the same authenticated-address valuation gate as the API.');
+assert.match(workerSource, /Boolean\(\(ownerUserId \|\| ownerEmail\)/,
+  'Wise sync must require at least one configured owner binding.');
+assert.match(workerSource, /!ownerUserId \|\| String\(user\.id \|\| ''\) === ownerUserId/,
+  'Wise sync must match a configured owner ID when present.');
+assert.match(workerSource, /!ownerEmail \|\| String\(user\.email \|\| ''\)\.trim\(\)\.toLowerCase\(\) === ownerEmail/,
+  'Wise sync must match a configured owner email when present.');
+assert.match(workerSource, /Boolean\(\(assetOwnerUserId \|\| assetOwnerEmail\)/,
+  'Imported watch addresses must require at least one configured asset-owner binding.');
+assert.match(workerSource, /!assetOwnerUserId \|\| String\(user\.id \|\| ''\) === assetOwnerUserId/,
+  'Imported watch addresses must match a configured asset-owner ID when present.');
+assert.match(workerSource, /!assetOwnerEmail \|\| String\(user\.email \|\| ''\)\.trim\(\)\.toLowerCase\(\) === assetOwnerEmail/,
+  'Imported watch addresses must match a configured asset-owner email when present.');
 console.log('PASS: unified asset registry preserves source provenance and never merges ledger balances with chain observations.');

@@ -1,0 +1,62 @@
+name: Platform isolation guard
+
+on:
+  pull_request:
+    paths:
+      - "ops/platform/**"
+      - "scripts/test-activepieces-isolation.ts"
+      - "scripts/test-platform-isolation.mjs"
+      - "scripts/test-integration-adapter-policy.ts"
+      - "scripts/test-integration-gateway-contract.ts"
+      - "scripts/test-integration-gateway-http.ts"
+      - "scripts/test-integration-gateway-security.mjs"
+      - "api/integration-adapter-policy.ts"
+      - "api/integration-gateway.ts"
+      - "server.ts"
+      - "src/lib/coinbase-service.ts"
+      - "src/lib/wise-live-integration.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/platform-isolation.yml"
+  push:
+    branches:
+      - "ops/four-agent-workstreams-2026-11-27"
+    paths:
+      - "ops/platform/**"
+      - "scripts/test-activepieces-isolation.ts"
+      - "scripts/test-platform-isolation.mjs"
+      - "scripts/test-integration-adapter-policy.ts"
+      - "scripts/test-integration-gateway-contract.ts"
+      - "scripts/test-integration-gateway-http.ts"
+      - "api/integration-adapter-policy.ts"
+      - "api/integration-gateway.ts"
+      - "server.ts"
+      - "src/lib/coinbase-service.ts"
+      - "src/lib/wise-live-integration.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/platform-isolation.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-isolation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static-isolation-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install locked dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts
+      - name: Verify isolated integration runtime and adapter contract
+        run: npm run test:activepieces-isolation && npm run test:integration-adapter-policy && npm run test:integration-gateway-contract && npm run test:integration-gateway-http && npm run test:integration-gateway-security && npm run test:platform-isolation

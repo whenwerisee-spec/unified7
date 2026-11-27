@@ -1,8 +1,6 @@
 import { db } from '../src/db/ledger.js';
 import { verifySessionToken } from '../src/lib/auth-security.js';
 
-const JWT_SECRET = String(process.env.JWT_SECRET || '').trim();
-
 // Shared in-memory session revocation registry, preserved across middleware imports.
 export const activeSessions = new Set<string>();
 
@@ -22,11 +20,12 @@ export function authenticateSession(req: any, res: any, next: any) {
     if (authParts[0] === 'Bearer' && authParts[1]) token = authParts[1];
   }
   if (!token) return next();
-  if (JWT_SECRET.length < 32) {
+  const jwtSecret = String(process.env.JWT_SECRET || '').trim();
+  if (jwtSecret.length < 32) {
     return res.status(503).json({ error: 'AUTH_CONFIG_UNAVAILABLE', message: 'A configured production JWT secret is required.' });
   }
   try {
-    const claims = verifySessionToken(token, JWT_SECRET);
+    const claims = verifySessionToken(token, jwtSecret);
     if (!claims) return next();
     if (claims.sid && !activeSessions.has(claims.sid)) return next();
     const users = db.execute('SELECT * FROM users WHERE id = ?', [claims.sub]);

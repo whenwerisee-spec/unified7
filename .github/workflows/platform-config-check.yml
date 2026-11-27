@@ -1,0 +1,57 @@
+name: UNIFIED7 platform configuration checks
+
+on:
+  pull_request:
+    paths:
+      - "ops/platform/**"
+      - "ops/production/**"
+      - "api/integration-gateway.ts"
+      - "server.ts"
+      - "package.json"
+      - "scripts/test-integration-gateway-security.mjs"
+      - "scripts/test-platform-isolation.mjs"
+      - ".github/workflows/platform-config-check.yml"
+  push:
+    branches:
+      - "ops/four-agent-workstreams-2026-11-27"
+    paths:
+      - "ops/platform/**"
+      - "api/integration-gateway.ts"
+      - "server.ts"
+      - "package.json"
+      - "scripts/test-integration-gateway-security.mjs"
+      - "scripts/test-platform-isolation.mjs"
+      - ".github/workflows/platform-config-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate-platform-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Validate bootstrap shell scripts
+        run: |
+          sh -n ops/platform/install.sh
+          sh -n ops/platform/HOST_PREFLIGHT.sh
+          sh -n ops/production/collect-ledger-inventory.sh
+
+      - name: Validate platform shell syntax
+        run: bash -n ops/platform/validate.sh
+
+      - name: Test integration lab isolation invariants
+        run: node scripts/test-platform-isolation.mjs
+
+      - name: Test authenticated integration gateway policy
+        run: node scripts/test-integration-gateway-security.mjs
+
+      - name: Validate isolated integration lab Compose
+        working-directory: ops/platform
+        run: |
+          cp .env.example .env
+          docker compose --env-file .env -f compose.yaml config --quiet
+          rm -f .env

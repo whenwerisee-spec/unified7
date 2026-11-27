@@ -12,7 +12,7 @@ import InputValidator from '../src/lib/input-validator.js';
 import { AuthRegisterSchema, AuthLoginSchema } from '../src/lib/validation-schemas.js';
 import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync.js';
 import { getSortedEndpointsForChain } from '../src/lib/rpc-fallback.js';
-import { buildUnifiedAssetSnapshot } from '../src/lib/unified-asset-registry.js';
+import { buildUnifiedAssetSnapshot, isOnChainObservationValuationEligible } from '../src/lib/unified-asset-registry.js';
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from '../src/lib/bitcoin-utxo-audit.js';
 import { scanSolanaWallet } from '../src/lib/solana-wallet-scan.js';
 import { enrichAssetPrices, fetchCommonMarketPrices } from '../src/lib/unified-asset-pricing.js';
@@ -466,7 +466,7 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
       wiseProviderBalances
     );
     const pricing = await enrichAssetPrices(snapshot.observations);
-    const onChainPriced = pricing.observations.filter((item) => item.source === 'ONCHAIN_RPC');
+    const onChainPriced = pricing.observations.filter(isOnChainObservationValuationEligible);
     const allOnChainPriced = onChainPriced.length > 0 && onChainPriced.every((item) => item.priceUsd !== null && Number.isFinite(Number(item.amount)));
     const onChainUsdTotal = allOnChainPriced
       ? onChainPriced.reduce((sum, item) => sum + Number(item.amount) * Number(item.priceUsd), 0)
@@ -477,7 +477,7 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
       limitations: [
         'Wise balances are included only when SOVEREIGN_OWNER_USER_ID or SOVEREIGN_OWNER_EMAIL (or the Wise-specific override) explicitly binds the provider account to this user.',
         'Imported Unified6 addresses are scanned only when SOVEREIGN_OWNER_USER_ID or SOVEREIGN_OWNER_EMAIL (or the imported-asset override) binds them to this user; imported-only observations remain labelled unverified and are excluded from valuation.',
-        'Automatic ERC-20 discovery requires an Alchemy-compatible indexed RPC. Without it, only server-configured EVM_WATCH_TOKENS_JSON contracts are scanned.',
+        'Automatic ERC-20 discovery uses Alchemy indexed RPC when available, then paginated Blockscout Pro when the optional server-only BLOCKSCOUT_API_KEY is configured for free-tier-supported chains (including BNB). Blockscout Pro requires a paid plan for Base and Polygon; those chains need Alchemy indexed RPC or configured EVM_WATCH_TOKENS_JSON contracts. Legacy unauthenticated per-instance Blockscout APIs are not used. Without an indexed provider, only server-configured token contracts are scanned.',
         'Bitcoin observations require publicAddressBitcoin on the authenticated wallet record and use BTC_NETWORK; only confirmed UTXOs are counted.',
         'Solana observations require publicAddressSolana on the authenticated wallet record and use SOLANA_RPC_URL or the existing public RPC fallback matrix.',
         'CoinGecko pricing may be partial or rate-limited. Missing prices remain null; USD valuation covers only fully priced authenticated on-chain observations.',

@@ -1,0 +1,102 @@
+name: UNIFIED7 wallet integrity checks
+
+on:
+  pull_request:
+    paths:
+      - "src/lib/multi-chain-watch-sync.ts"
+      - "src/lib/unified-asset-registry.ts"
+      - "src/lib/unified-asset-sync-worker.ts"
+      - "src/lib/transactional-ledger.ts"
+      - "src/lib/system-health.ts"
+      - "src/lib/persistent-storage-health.ts"
+      - "scripts/test-multi-chain-watch-sync.ts"
+      - "scripts/test-unified-asset-registry.ts"
+      - "scripts/test-transactional-ledger-preservation.ts"
+      - "scripts/test-persistent-storage-health.ts"
+      - "src/components/UnifiedRepoHub.tsx"
+      - "scripts/test-unified-repo-hub-safety.ts"
+      - "api/custom-api.ts"
+      - "api/auth-session.ts"
+      - "api/secrets-inventory-api.ts"
+      - "server.ts"
+      - "src/lib/secrets-manager.ts"
+      - "src/data/secret-catalog.ts"
+      - "src/components/SecretsManagerView.tsx"
+      - "scripts/test-secrets-manager-metadata.ts"
+      - "api/unified-assets-api.ts"
+      - "package.json"
+      - "package-lock.json"
+      - "ops/platform/compose.yaml"
+      - "ops/platform/install.sh"
+      - "ops/platform/.env.example"
+      - "scripts/test-activepieces-isolation.ts"
+      - ".github/workflows/wallet-integrity-check.yml"
+  push:
+    branches:
+      - "ops/four-agent-workstreams-2026-11-27"
+    paths:
+      - "src/lib/unified-asset-registry.ts"
+      - "src/lib/transactional-ledger.ts"
+      - "src/lib/system-health.ts"
+      - "src/lib/persistent-storage-health.ts"
+      - "scripts/test-unified-asset-registry.ts"
+      - "scripts/test-transactional-ledger-preservation.ts"
+      - "scripts/test-persistent-storage-health.ts"
+      - "src/lib/multi-chain-watch-sync.ts"
+      - "scripts/test-multi-chain-watch-sync.ts"
+      - "src/components/UnifiedRepoHub.tsx"
+      - "scripts/test-unified-repo-hub-safety.ts"
+      - "api/custom-api.ts"
+      - "api/auth-session.ts"
+      - "api/unified-assets-api.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/wallet-integrity-check.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wallet-integrity-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  wallet-integrity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts
+
+      - name: Test EVM watchlist and indexed-token parsing
+        run: npm run test:multi-chain-watch-sync
+
+      - name: Test asset registry provenance
+        run: npm run test:unified-asset-registry
+
+      - name: Test ledger file preservation
+        run: npm run test:transactional-ledger-preservation
+
+      - name: Test persistent storage health
+        run: npm run test:persistent-storage-health
+
+      - name: Test portfolio-state preservation
+        run: npm run test:unified-repo-hub-safety
+
+      - name: Test Activepieces worker isolation
+        run: npm run test:activepieces-isolation
+
+      - name: Test secrets inventory metadata safety
+        run: npm run test:secrets-manager-metadata
+
+      - name: Type-check the application
+        run: npm run lint

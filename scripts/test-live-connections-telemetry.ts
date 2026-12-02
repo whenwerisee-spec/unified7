@@ -1,28 +1,19 @@
 /**
- * Live Connection Telemetry & Audit Logger Test Suite
- * Audits and logs real-time connection heartbeats and latency benchmarks into the database audit log.
+ * Provider telemetry contract smoke test.
+ * It verifies that an empty/unconfigured provider inventory is not written as
+ * fabricated gateway heartbeat evidence.
  */
 import { logLiveConnectionTelemetry, LIVE_GATEWAYS_TELEMETRY } from '../src/lib/live-connection-logger.js';
 
 async function runLiveConnectionsTelemetryTest() {
-  console.log('📡 Testing Live Connection Telemetry & Audit Logger...\n');
-
   const result = await logLiveConnectionTelemetry();
-  console.log('✅ Connection Telemetry Audit Result:', result);
-
-  console.log('\n📊 ACTIVE GATEWAY CONNECTION BENCHMARKS:');
-  console.table(LIVE_GATEWAYS_TELEMETRY.map(g => ({
-    gateway: g.gatewayName,
-    type: g.connectionType,
-    latency: `${g.latencyMs}ms`,
-    status: g.status,
-    details: g.details
-  })));
-
-  console.log('\n🎉 ALL LIVE CONNECTIONS ENHANCED, AUDITED & RECORDED IN DATABASE LEDGER.');
+  if (LIVE_GATEWAYS_TELEMETRY.length !== 0 || result.logged !== 0 || result.status !== 'NO_VERIFIED_PROVIDER_TELEMETRY') {
+    throw new Error('Telemetry contract unexpectedly reported provider heartbeat evidence.');
+  }
+  console.log('PASS: no synthetic gateway heartbeat or account telemetry is emitted.');
 }
 
 runLiveConnectionsTelemetryTest().catch((err) => {
-  console.error('❌ Connection telemetry test failed:', err);
+  console.error('Provider telemetry contract test failed:', err);
   process.exit(1);
 });

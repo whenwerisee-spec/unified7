@@ -5,7 +5,7 @@
 
 import { checkAllNonStripeGateways } from './non-stripe-gateways-health.js';
 import { getMaintenanceStatus } from './maintenance-admin.js';
-import { getBitcoinRpcConfig } from './bitcoin-rpc-client.js';
+import { getLocalBitcoinBlockchainInfo } from './bitcoin-rpc-client.js';
 
 export async function runUnifiedGatewayHealthAudit() {
   console.log('=== UNIFIED GATEWAY COMPREHENSIVE HEALTH AUDIT ===');
@@ -19,13 +19,15 @@ export async function runUnifiedGatewayHealthAudit() {
     console.log(` - [${g.category}] ${g.gateway} -> ${g.status} (${g.endpoint})`);
   }
 
-  const btcConfig = getBitcoinRpcConfig();
-  console.log(`[BLOCKCHAIN] Bitcoin Core RPC Target: ${btcConfig.url} (User: ${btcConfig.rpcUser})`);
+  const bitcoinNode = await getLocalBitcoinBlockchainInfo();
+  console.log(`[BLOCKCHAIN] Bitcoin Core RPC: ${bitcoinNode.connected ? 'CONNECTED' : 'NOT_CONNECTED'}`);
+  if (bitcoinNode.connected) {
+    console.log(`[BLOCKCHAIN] Chain: ${bitcoinNode.chain}; blocks: ${bitcoinNode.blocks}; headers: ${bitcoinNode.headers}`);
+  } else {
+    console.log(`[BLOCKCHAIN] Evidence: ${bitcoinNode.error}`);
+  }
 
-  console.log('=== AUDIT COMPLETE: ALL SYSTEMS NOMINAL ===');
-  return {
-    maintenance,
-    gatewaysCount: gateways.length,
-    btcRpcUrl: btcConfig.url,
-  };
+  const authenticatedProviderCount = gateways.filter(g => g.status === 'AUTHENTICATED' || g.status === 'CAPABILITY_VERIFIED').length;
+  console.log(`=== AUDIT COMPLETE: ${authenticatedProviderCount} PROVIDERS AUTHENTICATED; ${bitcoinNode.connected ? 'BITCOIN RPC CONNECTED' : 'BITCOIN RPC NOT CONNECTED'} ===`);
+  return { maintenance, gatewaysCount: gateways.length, authenticatedProviderCount, bitcoinNode };
 }

@@ -1,17 +1,22 @@
 import { describe, it, expect } from 'vitest';
 import { checkAllNonStripeGateways } from './non-stripe-gateways-health.js';
 
-describe('Non-Stripe Gateways Health & Integration Audit', () => {
-  it('returns health status for all non-Stripe production integrations', async () => {
+describe('Non-Stripe provider evidence inventory', () => {
+  it('does not label unverified provider APIs as connected', async () => {
     const health = await checkAllNonStripeGateways();
     expect(health.length).toBeGreaterThanOrEqual(12);
-    
-    const shakepayHealth = health.find(h => h.gateway === 'shakepay');
-    expect(shakepayHealth).toBeDefined();
-    expect(shakepayHealth?.status).toBe('operational');
 
-    const plaidHealth = health.find(h => h.gateway === 'plaid');
-    expect(plaidHealth).toBeDefined();
-    expect(plaidHealth?.status).toBe('connected');
+    const plaid = health.find(item => item.gateway === 'plaid');
+    expect(plaid).toBeDefined();
+    expect(plaid?.status).toBe('UNKNOWN');
+    expect(plaid?.evidence).toContain('No authenticated');
+
+    const wise = health.find(item => item.gateway === 'wise');
+    expect(wise?.status).toBe('UNKNOWN');
+
+    const shakepay = health.find(item => item.gateway === 'shakepay');
+    expect(shakepay).toBeDefined();
+    expect(['STATUS_PAGE_OPERATIONAL', 'DEGRADED', 'UNKNOWN']).toContain(shakepay?.status);
+    expect(shakepay?.evidence).toContain('not an authenticated');
   });
 });

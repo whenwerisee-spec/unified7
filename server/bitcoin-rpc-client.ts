@@ -12,17 +12,34 @@ export interface BitcoinRpcConfig {
 
 export function getBitcoinRpcConfig(): BitcoinRpcConfig {
   return {
-    url: process.env.BITCOIN_RPC_URL || 'http://127.0.0.1:8332',
-    rpcUser: process.env.BITCOIN_RPC_USER || 'bitcoinrpc',
-    rpcPassword: process.env.BITCOIN_RPC_PASSWORD || 'local_secure_rpc_pass',
+    url: String(process.env.BITCOIN_RPC_URL || '').trim(),
+    rpcUser: String(process.env.BITCOIN_RPC_USER || '').trim(),
+    rpcPassword: String(process.env.BITCOIN_RPC_PASSWORD || '').trim(),
   };
 }
 
 export async function callBitcoinRpc(method: string, params: any[] = []): Promise<any> {
   const config = getBitcoinRpcConfig();
+  if (!config.url || !config.rpcUser || !config.rpcPassword) {
+    throw new Error('Bitcoin Core RPC is not configured. Set BITCOIN_RPC_URL, BITCOIN_RPC_USER, and BITCOIN_RPC_PASSWORD in the server secret store.');
+  }
+  let rpcUrl: URL;
+  try {
+    rpcUrl = new URL(config.url);
+  } catch {
+    throw new Error('Bitcoin Core RPC URL is invalid.');
+  }
+  const isLoopback = ['localhost', '127.0.0.1', '::1'].includes(rpcUrl.hostname);
+  if (rpcUrl.protocol !== 'https:' && !(rpcUrl.protocol === 'http:' && isLoopback)) {
+    throw new Error('Bitcoin Core RPC must use HTTPS unless it is bound to loopback.');
+  }
+  if (rpcUrl.username || rpcUrl.password) {
+    throw new Error('Do not embed Bitcoin RPC credentials in the URL; use the secret store.');
+  }
   const credentials = Buffer.from(`${config.rpcUser}:${config.rpcPassword}`).toString('base64');
 
-  const res = await fetch(config.url, {
+  const res = await fetch(rpcUrl.toString(), {
+    signal: AbortSignal.timeout(8000),
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -62,7 +79,7 @@ export async function getLocalBitcoinBlockchainInfo() {
   } catch (e: any) {
     return {
       connected: false,
-      error: e.message,
+      error: e instanceof Error ? e.message : 'Bitcoin Core RPC connection failed.',
     };
   }
 }

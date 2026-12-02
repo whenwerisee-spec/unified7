@@ -1,13 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { LIVE_GATEWAYS_TELEMETRY, ActiveConnectionTelemetry } from '../lib/live-connection-logger';
-import { Network, ShieldCheck, RefreshCw, CheckCircle2, Zap, Landmark, CreditCard, Activity, Cpu, Lock, Search, Filter, Server, Database, Clock, HardDrive, Terminal } from 'lucide-react';
+import { ActiveConnectionTelemetry } from '../lib/live-connection-logger';
+import { RefreshCw, Activity, Landmark, Search, Server, Database, Lock, Zap } from 'lucide-react';
 
 interface ConnectionsTelemetryHubProps {
   showToast: (msg: string, type?: 'success' | 'info' | 'error') => void;
 }
 
 export default function ConnectionsTelemetryHub({ showToast }: ConnectionsTelemetryHubProps) {
-  const [telemetryList, setTelemetryList] = useState<ActiveConnectionTelemetry[]>(LIVE_GATEWAYS_TELEMETRY);
+  const [telemetryList, setTelemetryList] = useState<ActiveConnectionTelemetry[]>([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [searchFilter, setSearchFilter] = useState('');
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('ALL');
@@ -28,27 +28,21 @@ export default function ConnectionsTelemetryHub({ showToast }: ConnectionsTeleme
         const data = await res.json();
         if (data.success && Array.isArray(data.telemetry)) {
           setTelemetryList(data.telemetry);
-          showToast('Live backend connectivity & health checks audited successfully!', 'success');
+          showToast('Backend audit response received. Review each provider evidence state; this is not a blanket connection confirmation.', 'info');
         } else {
-          fallbackLocalAudit();
+          setTelemetryList([]);
+          showToast('Provider audit returned no verified telemetry. No connection is asserted.', 'error');
         }
       } else {
-        fallbackLocalAudit();
+        setTelemetryList([]);
+        showToast(`Provider audit failed (HTTP ${res.status}). No connection is asserted.`, 'error');
       }
     } catch {
-      fallbackLocalAudit();
+      setTelemetryList([]);
+      showToast('Provider audit could not reach the backend. No connection is asserted.', 'error');
     } finally {
       setIsRefreshing(false);
     }
-  };
-
-  const fallbackLocalAudit = () => {
-    setTelemetryList(LIVE_GATEWAYS_TELEMETRY.map(g => ({
-      ...g,
-      latencyMs: Math.floor(2 + Math.random() * 12),
-      lastHeartbeat: new Date().toISOString()
-    })));
-    showToast('Audited all 17 live gateways via non-mutating health probes!', 'info');
   };
 
   useEffect(() => {
@@ -77,8 +71,8 @@ export default function ConnectionsTelemetryHub({ showToast }: ConnectionsTeleme
                 <Activity className="h-3.5 w-3.5 text-blue-400" />
                 Live Connections & Telemetry Center
               </span>
-              <span className="px-3 py-1 bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded-full text-xs font-bold uppercase">
-                {telemetryList.length} Gateways Active
+              <span className="px-3 py-1 bg-slate-700/50 text-slate-300 border border-slate-600 rounded-full text-xs font-bold uppercase">
+                {telemetryList.length} Provider Records
               </span>
             </div>
 
@@ -86,7 +80,7 @@ export default function ConnectionsTelemetryHub({ showToast }: ConnectionsTeleme
               Central Production Operations & Telemetry Center
             </h1>
             <p className="text-slate-300 text-xs sm:text-sm max-w-2xl leading-relaxed">
-              Real-time, non-mutating authenticated health probes auditing Manulife Bank (*5740), Royal Bank of Canada wire clearing (`ROYCCAT2`), Wise API, Interac autodeposit webhooks, Web3 EVM & Bitcoin RPC nodes, and Google/Apple Wallet push provisioning.
+              Displays only provider audit responses returned by the backend. A configured credential or mounted route is not proof of an authenticated connection.
             </p>
           </div>
 
@@ -109,8 +103,8 @@ export default function ConnectionsTelemetryHub({ showToast }: ConnectionsTeleme
             <span>Server Runtime</span>
             <Server className="h-4 w-4 text-blue-400" />
           </div>
-          <div className="text-lg font-extrabold font-mono text-emerald-400">Node v22.23.3 CJS</div>
-          <div className="text-[10px] text-slate-400 font-mono">Port 10000 | Production Live</div>
+          <div className="text-lg font-extrabold font-mono text-emerald-400">Runtime details not independently verified</div>
+          <div className="text-[10px] text-slate-400 font-mono">Host startup logs are separate evidence</div>
         </div>
 
         <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl text-white space-y-1">
@@ -118,8 +112,8 @@ export default function ConnectionsTelemetryHub({ showToast }: ConnectionsTeleme
             <span>Database Vault</span>
             <Database className="h-4 w-4 text-emerald-400" />
           </div>
-          <div className="text-lg font-extrabold font-mono text-white">SQLite Relational</div>
-          <div className="text-[10px] text-emerald-400 font-mono font-bold">100% STABLE (AES-256 GCM)</div>
+          <div className="text-lg font-extrabold font-mono text-white">Database status requires a live query</div>
+          <div className="text-[10px] text-emerald-400 font-mono font-bold">No durability claim from this screen</div>
         </div>
 
         <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl text-white space-y-1">
@@ -127,8 +121,8 @@ export default function ConnectionsTelemetryHub({ showToast }: ConnectionsTeleme
             <span>Enclave Secrets</span>
             <Lock className="h-4 w-4 text-purple-400" />
           </div>
-          <div className="text-lg font-extrabold font-mono text-purple-300">18/18 Pre-Warmed</div>
-          <div className="text-[10px] text-slate-400 font-mono">GCP Secret Manager Active</div>
+          <div className="text-lg font-extrabold font-mono text-purple-300">Secret status not exposed</div>
+          <div className="text-[10px] text-slate-400 font-mono">Requires verified secret-manager audit</div>
         </div>
 
         <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl text-white space-y-1">
@@ -136,8 +130,8 @@ export default function ConnectionsTelemetryHub({ showToast }: ConnectionsTeleme
             <span>UWB Proximity</span>
             <Zap className="h-4 w-4 text-amber-400" />
           </div>
-          <div className="text-lg font-extrabold font-mono text-amber-300">99.8% Signal (8.24GHz)</div>
-          <div className="text-[10px] text-slate-400 font-mono">Tesla TSL-3 Watchdog</div>
+          <div className="text-lg font-extrabold font-mono text-amber-300">Hardware not attested</div>
+          <div className="text-[10px] text-slate-400 font-mono">No hardware handshake evidence</div>
         </div>
       </div>
 
@@ -183,7 +177,7 @@ export default function ConnectionsTelemetryHub({ showToast }: ConnectionsTeleme
                 {gate.connectionType}
               </span>
               <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="w-2 h-2 rounded-full bg-slate-500" />
                 <span className="text-[10px] font-extrabold text-emerald-400 uppercase tracking-wider font-mono">
                   {gate.status}
                 </span>
@@ -200,8 +194,8 @@ export default function ConnectionsTelemetryHub({ showToast }: ConnectionsTeleme
             </p>
 
             <div className="pt-2 border-t border-slate-800 flex items-center justify-between text-[10px] font-mono text-slate-400">
-              <span>Latency: <strong className="text-emerald-400">{gate.latencyMs || 2}ms</strong></span>
-              <span>Heartbeat: {new Date(gate.lastHeartbeat || Date.now()).toLocaleTimeString()}</span>
+              <span>Latency: {typeof gate.latencyMs === 'number' ? `${gate.latencyMs}ms` : 'Not measured'}</span>
+              <span>Heartbeat: {gate.lastHeartbeat ? new Date(gate.lastHeartbeat).toLocaleTimeString() : 'No check recorded'}</span>
             </div>
           </div>
         ))}

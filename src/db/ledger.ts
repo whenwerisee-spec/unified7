@@ -274,6 +274,17 @@ class RelationalLedgerDatabase {
       return;
     }
 
+    // In production, a missing ledger file is a recovery event, not a new-ledger event.
+    // Only an explicitly configured first-time bootstrap may create the initial database.
+    if (process.env.NODE_ENV === 'production') {
+      if (fs.existsSync(BOOTSTRAP_LOCK_FILE_PATH)) {
+        throw new Error('Production ledger database is missing while the bootstrap lock exists. Restore a verified backup; refusing to create an empty ledger.');
+      }
+      if (!this.hasBootstrapEnvConfigured()) {
+        throw new Error('Production ledger database is missing. Restore a verified backup or complete the approved first-time bootstrap; refusing to create an empty ledger.');
+      }
+    }
+
     this.initializeEmptyState();
     this.maybeBootstrapAdminUser();
     this.maybeBootstrapUserMlaframboise();

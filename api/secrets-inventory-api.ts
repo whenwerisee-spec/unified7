@@ -1,6 +1,7 @@
 import express from 'express';
 import { authenticateSession } from './auth-session.js';
 import { secretsManager } from '../src/lib/secrets-manager.js';
+import { evaluateSovereignOwnerBinding } from '../src/lib/owner-binding.js';
 
 export const secretsInventoryRouter = express.Router();
 secretsInventoryRouter.use(authenticateSession);
@@ -23,24 +24,15 @@ function requireAuthenticatedOwner(req: any, res: any, next: any) {
 secretsInventoryRouter.get('/api/secrets/inventory', requireAuthenticatedOwner, async (req: any, res) => {
   res.setHeader('Cache-Control', 'private, no-store');
   try {
-    await secretsManager.initializeOnStartup();
-
-    const allowedEmails = [
-      process.env.SOVEREIGN_OWNER_EMAIL,
-      ...(process.env.SOVEREIGN_ADMIN_EMAILS || '').split(',')
-    ].map((value) => String(value || '').trim().toLowerCase()).filter(Boolean);
-    const allowedUserId = String(process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
-    const userEmail = String(req.user?.email || '').trim().toLowerCase();
-    const userId = String(req.user?.id || '').trim();
-
-    if (allowedEmails.length === 0 && !allowedUserId) {
+    const ownerBinding = evaluateSovereignOwnerBinding(req.user || {});
+    if (ownerBinding === 'unconfigured') {
       return res.status(503).json({
         success: false,
         error: 'SECRETS_OWNER_BINDING_NOT_CONFIGURED',
-        message: 'The server-side secrets inventory is available only after an explicit owner identity binding is configured.'
+        message: 'The server-side secrets inventory is available only after an explicit sovereign owner identity binding is configured.'
       });
     }
-    if (!(userEmail && allowedEmails.includes(userEmail)) && !(userId && allowedUserId && userId === allowedUserId)) {
+    if (ownerBinding !== 'match') {
       return res.status(403).json({ success: false, error: 'SECRETS_INVENTORY_FORBIDDEN' });
     }
 

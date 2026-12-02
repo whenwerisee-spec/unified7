@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { evaluateSovereignOwnerBinding } from '../src/lib/owner-binding.js';
 import { readFileSync } from 'node:fs';
 
 for (const key of [
@@ -9,6 +10,19 @@ for (const key of [
 
 process.env.SOVEREIGN_ENCRYPTION_KEY = 'test-encryption-secret-value';
 process.env.WISE_API_TOKEN = 'test-wise-secret-value';
+
+const strictOwnerEnv = {
+  SOVEREIGN_OWNER_USER_ID: 'principal-001',
+  SOVEREIGN_OWNER_EMAIL: 'principal@example.test'
+};
+assert.equal(evaluateSovereignOwnerBinding({ id: 'principal-001', email: 'principal@example.test' }, strictOwnerEnv), 'match');
+assert.equal(evaluateSovereignOwnerBinding({ id: 'other-user', email: 'principal@example.test' }, strictOwnerEnv), 'mismatch',
+  'An email match must not bypass a mismatched configured owner user ID.');
+assert.equal(evaluateSovereignOwnerBinding({ id: 'principal-001', email: 'other@example.test' }, strictOwnerEnv), 'mismatch',
+  'A user ID match must not bypass a mismatched configured owner email.');
+assert.equal(evaluateSovereignOwnerBinding({ id: 'principal-001' }, {}), 'unconfigured');
+assert.equal(evaluateSovereignOwnerBinding({ id: 'principal-001' }, { SOVEREIGN_OWNER_USER_ID: 'principal-001' }), 'match');
+assert.equal(evaluateSovereignOwnerBinding({ email: 'principal@example.test' }, { SOVEREIGN_OWNER_EMAIL: 'principal@example.test' }), 'match');
 
 const { secretsManager, KNOWN_SECRET_KEYS } = await import('../src/lib/secrets-manager.js');
 await secretsManager.initializeOnStartup();
@@ -52,8 +66,14 @@ assert.match(authSession, /const jwtSecret = String\(process\.env\.JWT_SECRET/,
 assert.doesNotMatch(authSession, /const JWT_SECRET =/,
   'Auth middleware must not freeze an empty JWT secret at module import.');
 const route = api;
-assert.ok(route.includes('SOVEREIGN_ADMIN_EMAILS') && route.includes('SOVEREIGN_OWNER_USER_ID'),
-  'Secrets inventory must require explicit owner identity binding.');
+assert.match(route, /evaluateSovereignOwnerBinding\(req\.user/,
+  'Secrets inventory must use the strict principal owner binding helper.');
+assert.doesNotMatch(route, /SOVEREIGN_ADMIN_EMAILS/,
+  'A broad admin allowlist must not grant access to principal secret metadata.');
+assert.ok(route.indexOf('const ownerBinding = evaluateSovereignOwnerBinding') < route.indexOf('getSecretsInventory'),
+  'The owner binding must be verified before the secret inventory is loaded.');
+assert.doesNotMatch(route, /initializeOnStartup\(\)/,
+  'A non-owner request must not trigger secrets initialization through the inventory endpoint.');
 assert.doesNotMatch(route, /valuePreview|secretValue|item\.value/,
   'Secrets endpoint must not return secret values or previews.');
 

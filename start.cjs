@@ -1,19 +1,22 @@
 const fs = require('fs');
-const { execSync } = require('child_process');
 const path = require('path');
 
 const serverCjsPath = path.join(__dirname, 'dist', 'server.cjs');
 const indexHtmlPath = path.join(__dirname, 'dist', 'index.html');
 
-if (!fs.existsSync(serverCjsPath) || !fs.existsSync(indexHtmlPath)) {
-  console.log('[Deploy Engine] Production build missing. Executing automated build step...');
-  try {
-    execSync('npm run build', { stdio: 'inherit' });
-  } catch (err) {
-    console.error('[Deploy Engine] Build execution error:', err);
-    process.exit(1);
-  }
+const missingArtifacts = [serverCjsPath, indexHtmlPath]
+  .filter((artifactPath) => !fs.existsSync(artifactPath) || !fs.statSync(artifactPath).isFile() || fs.statSync(artifactPath).size === 0);
+
+if (missingArtifacts.length > 0) {
+  console.error(
+    '[Deploy Engine] Required production build artifact(s) are missing or empty:',
+    missingArtifacts.map((artifactPath) => path.relative(__dirname, artifactPath)).join(', ')
+  );
+  console.error(
+    '[Deploy Engine] Startup will not run a build. Check the Render build logs and redeploy after the build succeeds.'
+  );
+  process.exit(1);
 }
 
-console.log('[Deploy Engine] Production build verified. Launching dist/server.cjs...');
+console.log('[Deploy Engine] Production artifacts verified. Launching dist/server.cjs...');
 require(serverCjsPath);

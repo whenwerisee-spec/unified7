@@ -2041,6 +2041,115 @@ app.get('/api/sovereign/bitcoin/audit', requireAuth, async (req: any, res: any) 
     });
   }
 });
+
+/**
+ * Authenticated read-only cash-account inventory.
+ * Stored bank rows are internal records, not proof of current bank cash.
+ */
+app.get('/api/banking/cash-accounts', requireAuth, async (req: any, res: any) => {
+  const correlationId = crypto.randomUUID();
+  res.setHeader('Cache-Control', 'private, no-store');
+  try {
+    const bankRows = db.execute(
+      'SELECT * FROM bank_accounts WHERE user_id = ?',
+      [String(req.user.id)]
+    ) as Array<Record<string, unknown>>;
+
+    if (!Array.isArray(bankRows)) {
+      return res.status(503).json({
+        success: false, status: 'UNAVAILABLE', error: 'BANK_ACCOUNT_INVENTORY_UNAVAILABLE',
+        correlationId, ledgerChanged: false
+      });
+    }
+
+    const ledgerAccounts = bankRows.map((account) => {
+      const rawNumber = String(account.accountNumber || account.account_number || '');
+      const digits = rawNumber.replace(/\D/g, '');
+      const recordedBalance = Number(account.balance);
+      return {
+        id: String(account.id || ''),
+        institution: String(account.bankName || account.bank_name || 'Unspecified institution'),
+        accountName: String(account.accountName || account.account_name || ''),
+        accountType: String(account.accountType || account.account_type || 'unspecified'),
+        currency: String(account.currency || 'UNSPECIFIED').toUpperCase(),
+        maskedAccount: digits ? `••••${digits.slice(-4)}` : null,
+        recordedBalance: Number.isFinite(recordedBalance) ? recordedBalance : null,
+        balanceStatus: 'UNVERIFIED_LEDGER_RECORD',
+        source: 'INTERNAL_LEDGER',
+        spendable: false
+      };
+    });
+
+    const wiseOwnerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+    const wiseOwnerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
+    const isWiseOwner = Boolean(
+      (wiseOwnerUserId && String(req.user.id) === wiseOwnerUserId) ||
+      (wiseOwnerEmail && String(req.user.email || '').trim().toLowerCase() === wiseOwnerEmail)
+    );
+
+    let wiseBalances: Array<Record<string, unknown>> = [];
+    let wiseStatus = isWiseOwner ? 'NO_LIVE_BALANCE_RESPONSE' : 'OWNER_BINDING_REQUIRED';
+    if (isWiseOwner) {
+      try {
+        const observed = await fetchWiseLiveBalances();
+        wiseBalances = observed
+          .filter((balance) => Number.isFinite(Number(balance.amount)) && String(balance.currency || '').trim())
+          .map((balance) => ({
+            provider: 'Wise',
+            profileType: String(balance.type || 'profile'),
+            currency: String(balance.currency || '').toUpperCase(),
+            amount: Number(balance.amount),
+            observedAt: new Date().toISOString(),
+            balanceStatus: 'LIVE_PROVIDER_OBSERVATION',
+            spendable: false
+          }));
+        if (wiseBalances.length > 0) wiseStatus = 'LIVE_OBSERVED';
+      } catch {
+        wiseStatus = 'PROVIDER_REQUEST_FAILED';
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      status: 'READ_ONLY',
+      scope: 'READ_ONLY_CASH_ACCOUNT_INVENTORY',
+      correlationId,
+      ledgerAccounts,
+      providerBalances: wiseBalances,
+      providers: {
+        wise: { status: wiseStatus, ownerBoundToAuthenticatedUser: isWiseOwner },
+        plaid: { status: 'ADAPTER_NOT_IMPLEMENTED', spendable: false },
+        stripe: { status: 'NOT_INCLUDED_AS_USER_CASH', reason: 'Platform and connected-account balances are not assumed to belong to this user.' },
+        manulife: { status: 'BANK_API_ADAPTER_NOT_CONNECTED', spendable: false }
+      },
+      totals: {
+        availableCash: null,
+        currencyTotals: null,
+        status: 'NOT_RECONCILED',
+        reason: 'No spendable cash total is asserted until bank ownership, live provider balances, holds, pending movements, and ledger reconciliation are verified.'
+      },
+      limitations: [
+        'Stored bank-account rows are displayed as internal records only; their balances are not live bank confirmations.',
+        'Wise observations are included only when an explicit owner binding matches the authenticated user.',
+        'Plaid, Stripe, and Manulife are not treated as verified user cash by this endpoint.',
+        'This endpoint does not initiate deposits, withdrawals, transfers, or trades.'
+      ],
+      ledgerChanged: false,
+      financialOperationExecuted: false
+    });
+  } catch {
+    return res.status(500).json({
+      success: false,
+      status: 'UNAVAILABLE',
+      error: 'CASH_ACCOUNT_INVENTORY_UNAVAILABLE',
+      correlationId,
+      message: 'The read-only cash-account inventory could not be assembled. No ledger or bank-account state was changed.',
+      ledgerChanged: false,
+      financialOperationExecuted: false
+    });
+  }
+});
+
 app.use('/api/sovereign/banking', directBankingRouter);
 app.use('/api/sovereign/analytics', treasuryAnalyticsRouter);
 app.use('/api/sovereign/universal', universalGatewayRouter);

@@ -55,13 +55,11 @@ export default function PlaidLinkModal({
   citizenship = 'US'
 }: PlaidLinkModalProps) {
   const [step, setStep] = useState<'intro' | 'connecting' | 'accounts' | 'success'>('intro');
-  const [plaidToken, setPlaidToken] = useState<string | null>(null);
   const [isLoadingToken, setIsLoadingToken] = useState<boolean>(false);
   const [plaidAccounts, setPlaidAccounts] = useState<PlaidAccount[]>(DEFAULT_PLAID_ACCOUNTS);
-  const [selectedAccountId, setSelectedAccountId] = useState<string>('plaid-acc-chase-01');
+  const [selectedAccountId, setSelectedAccountId] = useState<string>('');
   const [isLinking, setIsLinking] = useState<boolean>(false);
   const [linkedAccount, setLinkedAccount] = useState<PlaidAccount | null>(null);
-  const [stripeData, setStripeData] = useState<any>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Load Plaid Link SDK Script dynamically
@@ -95,169 +93,73 @@ export default function PlaidLinkModal({
     setStep('connecting');
 
     try {
-      // Call backend endpoint to issue token or initiate Plaid link
-      const res = await fetch('/api/plaid/exchange-public-token', {
+      const tokenResponse = await fetch('/api/plaid/create-link-token', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ public_token: `public-sandbox-${Date.now()}` })
+        credentials: 'include'
       });
-      const data = await res.json().catch(() => null);
+      if (!tokenResponse.ok) throw new Error('Plaid Link backend is unavailable. No bank account was linked.');
+      const tokenData = await tokenResponse.json();
+      const linkToken = String(tokenData?.link_token || '').trim();
+      if (!linkToken) throw new Error('No genuine Plaid link token was returned. No bank account was linked.');
 
-      if (data && data.access_token) {
-        setPlaidToken(data.access_token);
-      } else {
-        setPlaidToken(`access-sandbox-${Date.now()}`);
-      }
-
-      // Check if Plaid JS SDK is loaded on window
       const win = window as any;
-      if (win.Plaid) {
-        try {
-          const handler = win.Plaid.create({
-            token: data?.link_token || 'link-sandbox-demo-token',
-            onSuccess: (public_token: string, metadata: any) => {
-              console.log('[PLAID SDK] Link Success:', public_token, metadata);
-              setStep('accounts');
-            },
-            onExit: (err: any) => {
-              if (err) {
-                console.warn('[PLAID SDK] Exit error:', err);
-              }
-              // Proceed to account selection step
-              setStep('accounts');
-            }
-          });
-          handler.open();
-          setIsLoadingToken(false);
-          return;
-        } catch (e: any) {
-          console.warn('[PLAID SDK] Handler creation fallback:', e?.message);
-        }
-      }
+      if (!win.Plaid) throw new Error('Plaid Link SDK is not loaded. No bank account was linked.');
 
-      // Fallback transition to retrieved accounts step
-      if (plaidAccounts.length > 0) {
-        setStep('accounts');
-      } else {
-        setErrorMsg('No authorized accounts found on this bank profile.');
-      }
+      const handler = win.Plaid.create({
+        token: linkToken,
+        onSuccess: async (publicToken: string, metadata: any) => {
+          try {
+            const exchangeResponse = await fetch('/api/plaid/exchange-public-token', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'include',
+              body: JSON.stringify({ public_token: publicToken, metadata })
+            });
+            if (!exchangeResponse.ok) throw new Error('Plaid token exchange failed. No account was linked.');
+            const exchangeData = await exchangeResponse.json();
+            const accounts = Array.isArray(exchangeData?.accounts) ? exchangeData.accounts : [];
+            const verifiedAccounts = accounts.filter((account: any) =>
+              account && account.provider === 'plaid' && account.verificationStatus === 'verified'
+              && account.id && account.name && account.institution && account.mask && account.currency
+              && Number.isFinite(Number(account.balance))
+            );
+            if (verifiedAccounts.length === 0) throw new Error('Plaid did not return any server-verified bank accounts. No cash was credited.');
+            setPlaidAccounts(verifiedAccounts);
+            setSelectedAccountId(String(verifiedAccounts[0].id));
+            setStep('accounts');
+          } catch (error: any) {
+            setErrorMsg(error?.message || 'Plaid account verification failed.');
+            setStep('intro');
+          } finally {
+            setIsLoadingToken(false);
+          }
+        },
+        onExit: (error: any) => {
+          if (error) setErrorMsg('Plaid authorization did not complete. No bank account was linked.');
+          setIsLoadingToken(false);
+        }
+      });
+      handler.open();
+    } catch (error: any) {
       setIsLoadingToken(false);
-    } catch (err: any) {
-      console.warn('[PLAID LINK] Token request fallback:', err?.message);
-      setIsLoadingToken(false);
-      setErrorMsg('Failed to connect to Plaid secure link.');
+      setStep('intro');
+      setErrorMsg(error?.message || 'Plaid Link is unavailable. No bank account was linked.');
     }
   };
 
   const handleLinkSelectedAccount = async () => {
-    const account = plaidAccounts.find((acc) => acc.id === selectedAccountId);
-    if (!account) {
-      setErrorMsg('Please select a bank account to link.');
+    const account = plaidAccounts.find((candidate) => candidate.id === selectedAccountId);
+    if (!account || account.provider !== 'plaid' || account.verificationStatus !== 'verified') {
+      setErrorMsg('Select a bank account returned and verified by Plaid.');
       return;
     }
 
-    setIsLinking(true);
-    setErrorMsg(null);
-
-    let stripeIntegrationData: any = null;
-
-    try {
-      const stripeConnectRes = await fetch('/api/plaid/stripe-connect', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          public_token: `public-sandbox-${Date.now()}`,
-          access_token: plaidToken || `access-sandbox-${Date.now()}`,
-          account_id: account.id,
-          bank_name: account.institution,
-          last_four: account.mask,
-          currency: account.currency,
-          user_email: userEmail
-        })
-      });
-      stripeIntegrationData = await stripeConnectRes.json().catch(() => null);
-    } catch (e: any) {
-      console.warn('[PLAID STRIPE] Connect endpoint note:', e?.message);
-    }
-
-    // Add or update the holdings state with the account balance
-    const assetSymbol = account.currency === 'CAD' ? 'CAD' : 'USD';
-    
-    const existingHoldingIndex = holdings.findIndex((h) => h.symbol === assetSymbol);
-    let updatedHoldings: Holding[];
-
-    if (existingHoldingIndex >= 0) {
-      updatedHoldings = holdings.map((h, i) => {
-        if (i === existingHoldingIndex) {
-          return {
-            ...h,
-            amount: h.amount + account.balance
-          };
-        }
-        return h;
-      });
-    } else {
-      updatedHoldings = [
-        ...holdings,
-        {
-          symbol: assetSymbol,
-          amount: account.balance,
-          avgBuyPrice: 1.0
-        }
-      ];
-    }
-
-    // Persist updated holdings
-    onUpdateHoldings(updatedHoldings);
-    try {
-      localStorage.setItem('cb_holdings', JSON.stringify(updatedHoldings));
-    } catch (e) {
-      console.warn('Failed to save holdings to localStorage:', e);
-    }
-
-    // Save to linked bank accounts local cache with Stripe integration metadata
-    try {
-      const currentSaved = JSON.parse(localStorage.getItem('cb_linked_banks') || '[]');
-      const newBank = {
-        id: stripeIntegrationData?.stripeBankAccountId || `plaid-${Date.now()}`,
-        bankName: account.institution,
-        accountType: account.subtype.toUpperCase(),
-        lastFour: account.mask,
-        balance: account.balance,
-        currency: account.currency,
-        stripeConnected: true,
-        stripeCustomerId: stripeIntegrationData?.stripeCustomerId,
-        bankAccountToken: stripeIntegrationData?.bankAccountToken
-      };
-      localStorage.setItem('cb_linked_banks', JSON.stringify([newBank, ...currentSaved]));
-    } catch (e) {
-      console.warn('Failed to save linked banks:', e);
-    }
-
-    // Record transaction if callback provided
-    if (onAddTransaction) {
-      onAddTransaction({
-        id: `tx-plaid-${Date.now()}`,
-        type: 'RECEIVE',
-        assetSymbol,
-        amount: account.balance,
-        fiatAmount: account.balance,
-        timestamp: Date.now(),
-        details: `Linked ${account.institution} ${account.name} (Plaid + Stripe ACH Connected)`,
-        status: 'completed',
-        ledgerCredit: `Cash Vault Account (${assetSymbol})`,
-        ledgerDebit: `Stripe/Plaid ACH Clearing (${account.institution})`
-      });
-    }
-
+    // Linking an account is not a deposit. Never add its balance to wallet holdings
+    // or create a completed RECEIVE transaction merely because it was linked.
     setLinkedAccount(account);
-    setStripeData(stripeIntegrationData);
-    setIsLinking(false);
     setStep('success');
-    showToast(
-      `Linked ${account.institution} (${account.mask}) & connected to Stripe ACH! Added $${account.balance.toLocaleString('en-US', { minimumFractionDigits: 2 })} ${assetSymbol} to Holdings.`,
-      'success'
-    );
+    showToast(`Linked ${account.institution} (${account.mask}). Cash remains separate until a provider-confirmed settlement is recorded.`, 'info');
   };
 
   return (
@@ -272,9 +174,7 @@ export default function PlaidLinkModal({
             <div>
               <div className="flex items-center space-x-2">
                 <h3 className="text-base font-bold tracking-tight">Plaid Link SDK</h3>
-                <span className="text-[10px] font-extrabold uppercase bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-500/30">
-                  Live ACH
-                </span>
+                <span className="text-[10px] font-extrabold uppercase bg-amber-500/20 text-amber-200 px-2 py-0.5 rounded-full border border-amber-500/30">Provider authorization required</span>
               </div>
               <p className="text-xs text-slate-300">Connect bank accounts directly to Unified Finance Hub</p>
             </div>
@@ -322,9 +222,9 @@ export default function PlaidLinkModal({
                 <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100 space-y-1">
                   <div className="flex items-center space-x-1.5 text-xs font-bold text-slate-800">
                     <Sparkles className="w-4 h-4 text-indigo-600" />
-                    <span>Instant Holding Sync</span>
+                    <span>Bank Balance Visibility</span>
                   </div>
-                  <p className="text-[11px] text-slate-500">Adds verified cash directly to your holdings.</p>
+                  <p className="text-[11px] text-slate-500">Shows provider-reported cash separately; linking never credits wallet holdings.</p>
                 </div>
               </div>
 
@@ -416,12 +316,12 @@ export default function PlaidLinkModal({
                   {isLinking ? (
                     <>
                       <RefreshCw className="w-4 h-4 animate-spin" />
-                      <span>Syncing Account to Holdings...</span>
+                      <span>Linking verified bank account...</span>
                     </>
                   ) : (
                     <>
                       <CheckCircle2 className="w-4 h-4" />
-                      <span>Link Account to Unified Finance Hub</span>
+                      <span>Link Bank Account</span>
                     </>
                   )}
                 </button>
@@ -440,7 +340,7 @@ export default function PlaidLinkModal({
                 <CheckCircle2 className="w-10 h-10" />
               </div>
               <div className="space-y-1">
-                <h4 className="text-base font-bold text-slate-900">Bank Account Linked Successfully!</h4>
+                <h4 className="text-base font-bold text-slate-900">Bank Account Linked</h4>
                 <p className="text-xs text-slate-500 max-w-xs mx-auto">
                   <strong className="text-slate-800">{linkedAccount.institution} ({linkedAccount.mask})</strong> is now connected to your Unified Finance Hub account.
                 </p>
@@ -452,25 +352,12 @@ export default function PlaidLinkModal({
                   <span className="font-bold text-slate-800">{linkedAccount.name}</span>
                 </div>
                 <div className="flex justify-between items-center text-xs">
-                  <span className="text-slate-500">Verified Balance:</span>
+                  <span className="text-slate-500">Provider-reported balance (not wallet cash):</span>
                   <span className="font-extrabold text-emerald-600 font-mono">
                     ${linkedAccount.balance.toLocaleString('en-US', { minimumFractionDigits: 2 })} {linkedAccount.currency}
                   </span>
                 </div>
-                <div className="flex justify-between items-center text-xs pt-1 border-t border-slate-200">
-                  <span className="text-slate-500">Holdings Status:</span>
-                  <span className="font-bold text-blue-600 flex items-center space-x-1">
-                    <Check className="w-3.5 h-3.5" />
-                    <span>Added to Holdings State</span>
-                  </span>
-                </div>
-                <div className="flex justify-between items-center text-xs pt-1 border-t border-slate-200">
-                  <span className="text-slate-500">Stripe Payment Bridge:</span>
-                  <span className="font-bold text-indigo-600 flex items-center space-x-1 font-mono text-[11px]">
-                    <ShieldCheck className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-                    <span>{stripeData?.bankAccountToken || 'btok_us_verified'} (ACH Active)</span>
-                  </span>
-                </div>
+                <div className="flex justify-between items-center text-xs pt-1 border-t border-slate-200"><span className="text-slate-500">Cash credited to wallet:</span><span className="font-bold text-amber-700">No — account linking is not a deposit</span></div>
               </div>
 
               <button

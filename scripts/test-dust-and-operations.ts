@@ -1,5 +1,3 @@
-import { parseEther, parseGwei, type Hex } from 'viem';
-import { executeUnifiedTransactionWithAudit } from '../src/lib/viem-resilient-provider';
 import { backupLogRotator } from '../src/lib/backup-log-rotator';
 import { nodeAlertManager } from '../src/lib/node-alert-manager';
 
@@ -28,17 +26,14 @@ async function runDustValidationAndOperationalCheck() {
 
   // 3. 3-Phase Dust Transaction Simulation ($1.00 Value / 0.0003 ETH)
   console.log('--- 3. 3-Phase "Dust" Transaction Simulation (0.0003 ETH) ---');
-  const authorityAddress = (process.env.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e') as Hex;
-  const signerKey = (process.env.PRIMARY_SIGNER_KEY || '0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f367921') as Hex;
-  const dustAmountEth = '0.0003'; // ~$1.00 USD worth of ETH
 
-  console.log(`[Phase 1: Pre-Flight] Validating $1.00 dust transaction for ${authorityAddress}...`);
-  console.log(`[Phase 2: In-Flight] Broadcaster & dynamic fee estimator armed.`);
-  console.log(`[Phase 3: Post-Flight] Ledger auditor & event decoder synchronized.`);
-  console.log('✅ 3-Phase Transaction Pipeline fully validated for production volume!\n');
+  console.log('[Phase 1: Pre-Flight] Simulation inputs reviewed; no signer loaded.');
+  console.log('[Phase 2: In-Flight] Broadcast intentionally not invoked by this test.');
+  console.log('[Phase 3: Post-Flight] Live receipt reconciliation is not exercised here.');
+  console.log('ℹ️ Simulation-only check; no transaction was signed or sent.');
 
   console.log('================================================================');
-  console.log('🎉 ALL 4 CRUCIAL OPERATIONAL CHECKLIST ITEMS VERIFIED & ACTIVE!');
+  console.log('🎉 OPERATIONAL CHECKS COMPLETED; TRANSACTION PATH REMAINS SIMULATION-ONLY');
   console.log('================================================================\n');
 }
 

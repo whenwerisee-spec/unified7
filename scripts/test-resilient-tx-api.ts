@@ -1,10 +1,10 @@
 import { ethers } from 'ethers';
-import { parseEther, parseGwei, type Hex } from 'viem';
+
 import { transactionQueue } from '../src/lib/resilient-tx-api';
 
 async function testApiAndWorkerQueue() {
   console.log('==================================================');
-  console.log('🧪 TESTING RESILIENT REST API & AUTONOMOUS QUEUE WORKER');
+  console.log('🧪 TESTING RESILIENT REST API & SAFE QUEUE OPERATIONS');
   console.log('==================================================');
 
   // Test 1: Enqueue Asynchronous Task
@@ -28,17 +28,14 @@ async function testApiAndWorkerQueue() {
   console.log('Total tasks in queue:', allTasks.length);
   if (allTasks.length < 1) throw new Error('Task list empty');
 
-  // Test 3: Worker Lifecycle Control
-  console.log('\n--- 3. Autonomous Worker Lifecycle ---');
-  const signerKey = (process.env.PRIMARY_SIGNER_KEY || '0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f367921') as Hex;
-  transactionQueue.startAutonomousWorker(signerKey, 1000);
-  console.log('Worker isRunning:', transactionQueue.isRunning() ? '✅ ACTIVE' : '❌ INACTIVE');
-  
-  transactionQueue.stopAutonomousWorker();
-  console.log('Worker stopped isRunning:', !transactionQueue.isRunning() ? '✅ STOPPED' : '❌ STILL ACTIVE');
+  // Test 3: Verify worker remains stopped during a queue-only test.
+  // Starting it here could broadcast the queued test task on a live network.
+  console.log('\n--- 3. Safe Queue-Only Worker State ---');
+  if (transactionQueue.isRunning()) throw new Error('Worker unexpectedly running during queue-only test');
+  console.log('Worker remains stopped; no signing or broadcast attempted.');
 
   console.log('\n==================================================');
-  console.log('🎉 REST API & AUTONOMOUS QUEUE TESTS COMPLETED CLEANLY!');
+  console.log('🎉 REST API & QUEUE-ONLY TESTS COMPLETED CLEANLY!');
   console.log('==================================================\n');
 }
 

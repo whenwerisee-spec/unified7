@@ -6,6 +6,14 @@ import crypto from 'crypto';
 
 export const resilientTxRouter = Router();
 
+// Signing authority must come only from an explicitly configured secret.
+// Never embed a development/test key as a production fallback.
+function getConfiguredSigningKey(): Hex | null {
+  const candidate = process.env.PRIMARY_SIGNER_KEY || process.env.ETH_SIGNER_PRIVATE_KEY;
+  if (!candidate || !/^0x[0-9a-fA-F]{64}$/.test(candidate)) return null;
+  return candidate as Hex;
+}
+
 export interface QueuedTransactionTask {
   id: string;
   recipient: Hex;
@@ -137,6 +145,12 @@ class TransactionQueueManager {
    * Autonomous Background Worker Loop
    */
   public startAutonomousWorker(privateKey: Hex, pollIntervalMs = 5000) {
+    if (!/^0x[0-9a-fA-F]{64}$/.test(privateKey)) {
+      throw new Error('A valid explicitly configured signer key is required.');
+    }
+    if (!Number.isInteger(pollIntervalMs) || pollIntervalMs < 1000 || pollIntervalMs > 60000) {
+      throw new Error('Worker poll interval must be between 1000 and 60000 milliseconds.');
+    }
     if (this.isWorkerRunning) return;
     this.isWorkerRunning = true;
     console.log(`[🤖] Autonomous Transaction Queue Worker started (polling every ${pollIntervalMs}ms)...`);
@@ -189,7 +203,8 @@ resilientTxRouter.post('/api/v1/transactions/execute', async (req: Request, res:
       return;
     }
 
-    const signingKey = (process.env.PRIMARY_SIGNER_KEY || process.env.ETH_SIGNER_PRIVATE_KEY || '0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f367921') as Hex;
+    // Asynchronous queueing does not sign or broadcast; the worker separately
+    // requires an explicitly configured signer before it can execute anything.
 
     // Asynchronous Execution via Queue
     if (asyncMode) {
@@ -211,6 +226,17 @@ resilientTxRouter.post('/api/v1/transactions/execute', async (req: Request, res:
           valueEth: task.valueEth,
           createdAt: task.createdAt
         }
+      });
+      return;
+    }
+
+    // Direct execution fails closed when no authorized signer is configured.
+    const signingKey = getConfiguredSigningKey();
+    if (!signingKey) {
+      res.status(503).json({
+        success: false,
+        code: 'SIGNER_NOT_CONFIGURED',
+        error: 'Transaction signing is disabled until an authorized signer is configured.'
       });
       return;
     }
@@ -280,8 +306,20 @@ resilientTxRouter.get('/api/v1/transactions/queue', (req: Request, res: Response
  * Starts or controls the background autonomous task processor
  */
 resilientTxRouter.post('/api/v1/transactions/worker/start', (req: Request, res: Response): void => {
-  const signingKey = (process.env.PRIMARY_SIGNER_KEY || process.env.ETH_SIGNER_PRIVATE_KEY || '0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f367921') as Hex;
+  const signingKey = getConfiguredSigningKey();
+  if (!signingKey) {
+    res.status(503).json({
+      success: false,
+      code: 'SIGNER_NOT_CONFIGURED',
+      error: 'Autonomous transaction processing is disabled until an authorized signer is configured.'
+    });
+    return;
+  }
   const pollIntervalMs = req.body.pollIntervalMs ? Number(req.body.pollIntervalMs) : 5000;
+  if (!Number.isInteger(pollIntervalMs) || pollIntervalMs < 1000 || pollIntervalMs > 60000) {
+    res.status(400).json({ error: 'pollIntervalMs must be an integer between 1000 and 60000.' });
+    return;
+  }
 
   transactionQueue.startAutonomousWorker(signingKey, pollIntervalMs);
   res.status(200).json({

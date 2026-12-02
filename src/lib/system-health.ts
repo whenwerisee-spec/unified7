@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import axios from 'axios';
 import fs from 'fs';
+import path from 'path';
 import { performance } from 'perf_hooks';
 import { getWiseHttpsAgent } from './wise-live-integration';
 
@@ -30,13 +31,24 @@ export async function getSystemHealthReport(req: Request, res: Response) {
     healthReport.modules.mtlsHandshake.status = 'LATENCY_TIMEOUT_OR_DISCONNECTED';
   }
 
-  // 2. Audit persistent storage volume visibility
-  const dbPath = process.env.LEDGER_DB_PATH || (fs.existsSync('/data') ? '/data/ledger.sqlite' : './ledger_atomic.sqlite');
-  if (fs.existsSync('/data/ledger.sqlite') || fs.existsSync(dbPath) || fs.existsSync('/data')) {
-    healthReport.modules.persistentStorage.status = 'MOUNTED_READ_WRITE';
+  // 2. Verify that the configured ledger path actually uses the persistent mount.
+  // A local SQLite file existing in the container does not prove persistence.
+  const dataMount = '/data';
+  const dbPath = process.env.LEDGER_DB_PATH || (fs.existsSync(dataMount) ? '/data/ledger.sqlite' : './ledger_atomic.sqlite');
+  const usesPersistentMount = path.resolve(dbPath).startsWith(path.resolve(dataMount) + path.sep);
+  let dataMountAccessible = false;
+  try {
+    dataMountAccessible = fs.existsSync(dataMount) &&
+      fs.statSync(dataMount).isDirectory() &&
+      (fs.accessSync(dataMount, fs.constants.R_OK | fs.constants.W_OK) === undefined);
+  } catch {
+    dataMountAccessible = false;
+  }
+  if (usesPersistentMount && dataMountAccessible) {
+    healthReport.modules.persistentStorage.status = 'PERSISTENT_MOUNT_ACCESSIBLE';
   } else {
-    healthReport.status = 'CRITICAL';
-    healthReport.modules.persistentStorage.status = 'VOLUME_MISSING_OR_CORRUPT';
+    healthReport.status = 'DEGRADED';
+    healthReport.modules.persistentStorage.status = 'EPHEMERAL_OR_UNMOUNTED';
   }
 
   // 3. Verify public key verification cache file structure

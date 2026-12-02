@@ -28,7 +28,8 @@ export async function sendServerlessEmail(options: EmailDispatchOptions): Promis
   messageId?: string;
   error?: string;
 }> {
-  const recipient = options.recipientEmail || (await secretsManager.getSecret('ALERT_RECIPIENT_EMAIL', 'mlaframboisemm@gmail.com'));
+  const recipient = options.recipientEmail || (await secretsManager.getSecret('ALERT_RECIPIENT_EMAIL'));
+  if (!recipient) return { success: false, channel: 'unconfigured', error: 'ALERT_RECIPIENT_EMAIL is not configured; refusing to send to a hard-coded recipient.' };
   const senderEmail = (await secretsManager.getSecret('SMTP_FROM', 'alerts@paydirect.sovereign'));
   const senderName = (await secretsManager.getSecret('SMTP_FROM_NAME', 'Aegis Sovereign Protocol'));
   const mailerSendKey = await secretsManager.getSecret('MAILERSEND_API_KEY');
@@ -100,42 +101,13 @@ export async function sendServerlessEmail(options: EmailDispatchOptions): Promis
  * Automated Dual-Dispatch Confirmation Service
  * Dispatches official wire settlement receipts to BOTH mlaframboisemm@gmail.com AND manulife_bank@manulife.ca.
  */
-export async function dispatchWireConfirmationEmailToUserAndManulife(params: {
-  txId: string;
-  clearingReference: string;
-  lynxPcrn: string;
-  swiftUetr: string;
-  manulifeConfirmId: string;
-  amountCad: number;
-  amountUsd: number;
-  timestamp: string;
-}): Promise<{ userEmailSent: boolean; manulifeEmailSent: boolean }> {
-  const bodyText = `Dear MARCEL WILLIAM JOEY LAFRAMBOISE,\n\nAn interbank wire transfer has been processed and cleared to Manulife Bank Account #1815740 (Transit 05012 | Inst 540).\n\nDispatched Amount: CAD $${params.amountCad.toLocaleString('en-US', { minimumFractionDigits: 2 })}\nPayments Canada Lynx PCRN: ${params.lynxPcrn}\nSWIFT UETR Tracking Code: ${params.swiftUetr}\nManulife Confirmation ID: ${params.manulifeConfirmId}\n\nIntermediary Wire Clearing: Royal Bank of Canada (ROYCCAT2 / Bank ID 00300002 / Credit Acct 1183326)\nOnline Verification Link: https://unified7-wszf.onrender.com/verify-wire/${params.clearingReference}`;
-
-  const userRes = await sendServerlessEmail({
-    category: 'TRANSACTION_RECEIPT',
-    recipientEmail: 'mlaframboisemm@gmail.com',
-    recipientName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    subject: `[WIRE SETTLEMENT CONFIRMED] CAD $${params.amountCad.toLocaleString()} Cleared to Manulife Bank`,
-    title: 'Official Interbank Wire Settlement Voucher',
-    bodyText,
-    metadata: params
-  });
-
-  const manulifeRes = await sendServerlessEmail({
-    category: 'TRANSACTION_RECEIPT',
-    recipientEmail: 'manulife_bank@manulife.ca',
-    recipientName: 'Manulife Bank Wire Operations & Kath',
-    subject: `[INTERBANK WIRE SETTLEMENT] Account #1815740 (Transit 05012) — Lynx PCRN: ${params.lynxPcrn}`,
-    title: 'Manulife Bank Wire Clearing & Source-of-Funds Voucher',
-    bodyText: `Attn: Kath & Manulife Bank Customer Service Team,\n\n${bodyText}\n\nRegistered Account Holder: MARCEL WILLIAM JOEY LAFRAMBOISE (mlaframboisemm@gmail.com)`,
-    metadata: params
-  });
-
-  return {
-    userEmailSent: userRes.success,
-    manulifeEmailSent: manulifeRes.success
-  };
+// Settlement emails must be triggered by verified provider evidence and must not
+// hard-code account details or claim a bank has cleared a transfer. No automatic
+// dual-dispatch to a bank is provided here.
+function escapeHtml(value: unknown): string {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[ch]!));
 }
 
 function buildEmailTemplate(options: EmailDispatchOptions): string {
@@ -150,7 +122,7 @@ function buildEmailTemplate(options: EmailDispatchOptions): string {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${options.subject}</title>
+  <title>${escapeHtml(options.subject)}</title>
 </head>
 <body style="margin:0; padding:0; background-color:#020617; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color:#f8fafc;">
   <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color:#020617; padding:40px 10px;">
@@ -165,10 +137,10 @@ function buildEmailTemplate(options: EmailDispatchOptions): string {
                 <tr>
                   <td>
                     <span style="display:inline-block; padding:4px 10px; background-color:${accentColor}20; color:${accentColor}; border:1px solid ${accentColor}40; border-radius:20px; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:1px; margin-bottom:8px;">
-                      ${options.category.replace('_', ' ')}
+                      ${escapeHtml(options.category.replace('_', ' '))}
                     </span>
                     <h1 style="margin:0; font-size:22px; font-weight:800; color:#ffffff; letter-spacing:-0.5px;">
-                      ${options.title || options.subject}
+                      ${escapeHtml(options.title || options.subject)}
                     </h1>
                   </td>
                 </tr>
@@ -179,14 +151,14 @@ function buildEmailTemplate(options: EmailDispatchOptions): string {
           <!-- Body -->
           <tr>
             <td style="padding:32px; color:#e2e8f0; font-size:15px; line-height:1.6;">
-              <p style="margin-top:0; color:#f1f5f9;">${options.bodyText}</p>
+              <p style="margin-top:0; color:#f1f5f9;">${escapeHtml(options.bodyText).replace(/\\n/g, '<br>')}</p>
 
               ${options.detailsHtml ? `<div style="margin:24px 0;">${options.detailsHtml}</div>` : ''}
 
               ${options.metadata ? `
                 <div style="background-color:#020617; border:1px solid #1e293b; border-radius:12px; padding:16px; margin:24px 0; font-family:monospace; font-size:12px; color:#94a3b8; overflow-x:auto;">
                   <div style="font-weight:700; color:#f8fafc; margin-bottom:8px; font-family:sans-serif;">Audit Telemetry Metadata:</div>
-                  <pre style="margin:0; white-space:pre-wrap; word-break:break-all;">${JSON.stringify(options.metadata, null, 2)}</pre>
+                  <pre style="margin:0; white-space:pre-wrap; word-break:break-all;">${escapeHtml(JSON.stringify(options.metadata, null, 2))}</pre>
                 </div>
               ` : ''}
 
@@ -194,8 +166,8 @@ function buildEmailTemplate(options: EmailDispatchOptions): string {
                 <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin:28px 0 12px 0;">
                   <tr>
                     <td align="center">
-                      <a href="${options.actionUrl}" target="_blank" style="display:inline-block; padding:14px 28px; background-color:${accentColor}; color:#ffffff; text-decoration:none; font-weight:700; font-size:14px; border-radius:12px; box-shadow:0 4px 12px ${accentColor}40;">
-                        ${options.actionText || 'View Details'}
+                      <a href="${escapeHtml(options.actionUrl)}" target="_blank" style="display:inline-block; padding:14px 28px; background-color:${accentColor}; color:#ffffff; text-decoration:none; font-weight:700; font-size:14px; border-radius:12px; box-shadow:0 4px 12px ${accentColor}40;">
+                        ${escapeHtml(options.actionText || 'View Details')}
                       </a>
                     </td>
                   </tr>

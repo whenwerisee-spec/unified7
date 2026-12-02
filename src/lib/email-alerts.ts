@@ -14,16 +14,23 @@ export interface AlertNotificationOptions {
   metadata?: Record<string, any>;
 }
 
+function escapeHtml(value: unknown): string {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[ch]!);
+}
+
 export async function sendSovereignAlert(options: AlertNotificationOptions): Promise<{ success: boolean; channel: string; error?: string }> {
-  const recipient = options.recipientEmail || process.env.ALERT_RECIPIENT_EMAIL || process.env.OWNER_EMAIL || 'mlaframboisemm@gmail.com';
+  const recipient = options.recipientEmail || process.env.ALERT_RECIPIENT_EMAIL || process.env.OWNER_EMAIL;
+  if (!recipient) return { success: false, channel: 'unconfigured', error: 'No alert recipient configured; refusing to send to hard-coded address.' };
   const senderEmail = process.env.SMTP_FROM || 'alerts@paydirect.sovereign';
   const severityTag = `[${options.severity || 'INFO'}]`;
   const fullSubject = `${severityTag} PayDirect Sovereign Gateway Alert: ${options.subject}`;
   const htmlContent = `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #08111f; color: #f3f4f6; padding: 32px; border-radius: 12px;">
       <h2 style="color: #38bdf8; margin-top: 0;">PayDirect Sovereign Gateway</h2>
-      <p style="font-size: 16px; line-height: 1.5; color: #e2e8f0;">${options.message}</p>
-      ${options.metadata ? `<pre style="background: #0f172a; padding: 16px; border-radius: 8px; color: #38bdf8; font-size: 12px; overflow-x: auto;">${JSON.stringify(options.metadata, null, 2)}</pre>` : ''}
+      <p style="font-size: 16px; line-height: 1.5; color: #e2e8f0;">${escapeHtml(options.message).replace(/\\n/g, '<br>')}</p>
+      ${options.metadata ? `<pre style="background: #0f172a; padding: 16px; border-radius: 8px; color: #38bdf8; font-size: 12px; overflow-x: auto;">${escapeHtml(JSON.stringify(options.metadata, null, 2))}</pre>` : ''}
       <hr style="border: 0; border-top: 1px solid #1e293b; margin: 24px 0;" />
       <p style="font-size: 12px; color: #64748b;">Secure Sovereign Ledger Notification Service • Automated Dispatch</p>
     </div>

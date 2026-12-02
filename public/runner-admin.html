@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>UNIFIED7 Runner Control</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#131c31;--line:#263653;--muted:#9aabc5;--text:#eef4ff;--accent:#77a8ff;--ok:#65d6a2;--warn:#f4c66a;--bad:#ff8585}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#17294a 0,#0b1020 55%);color:var(--text);font:15px/1.55 system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}
+main{max-width:920px;margin:0 auto;padding:34px 20px 60px}.eyebrow{color:var(--accent);font-weight:700;letter-spacing:.12em;text-transform:uppercase;font-size:12px}
+h1{font-size:clamp(28px,5vw,42px);line-height:1.1;margin:8px 0}.sub{color:var(--muted);max-width:700px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:24px 0}
+.card{background:rgba(19,28,49,.94);border:1px solid var(--line);border-radius:16px;padding:18px}
+.k{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.08em}.v{font-size:17px;font-weight:650;margin-top:6px;overflow-wrap:anywhere}
+.status{display:inline-flex;align-items:center;gap:8px}.dot{width:9px;height:9px;border-radius:50%;background:var(--warn);display:inline-block}.dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}
+button{background:var(--accent);color:#071225;border:0;border-radius:10px;padding:12px 17px;font-weight:750;font-size:14px;cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}
+.secondary{background:#263653;color:var(--text);margin-left:8px}.notice{padding:13px 15px;border:1px solid var(--line);border-radius:12px;background:#101a2d;color:var(--muted);margin:16px 0}.notice.error{border-color:#713d49;color:#ffd1d1}.notice.good{border-color:#28634e;color:#c8ffe5}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}pre{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);font-size:12px}
+a{color:var(--accent)}footer{margin-top:34px;color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+<main>
+<div class="eyebrow">UNIFIED7 · Operations</div>
+<h1>Runner control</h1>
+<p class="sub">Authenticated CI operations for the UNIFIED7 repository. This console can inspect runner configuration and request only the allowlisted CI workflow. It cannot access wallets, balances, ledgers, transfers, or deployment controls.</p>
+<div id="notice" class="notice">Checking your existing UNIFIED7 session…</div>
+<div class="grid">
+<section class="card"><div class="k">Session</div><div class="v status"><i id="sessionDot" class="dot"></i><span id="session">Not checked</span></div></section>
+<section class="card"><div class="k">GitHub runner token</div><div class="v status"><i id="githubDot" class="dot"></i><span id="github">Not checked</span></div></section>
+<section class="card"><div class="k">Repository</div><div class="v" id="repository">—</div></section>
+<section class="card"><div class="k">Branch / workflow</div><div class="v" id="workflow">—</div></section>
+</div>
+<section class="card">
+<div class="k">Permitted operation</div>
+<div class="v">Dispatch CI validation</div>
+<p class="sub">Requests GitHub Actions workflow <code>runner-ci.yml</code> on the configured branch. Dispatch acceptance does not mean the workflow passed; check the resulting run for its conclusion.</p>
+<div class="actions">
+<button id="refresh">Refresh status</button>
+<button id="dispatch" disabled>Dispatch CI run</button>
+</div>
+<div id="result" role="status" aria-live="polite"></div>
+</section>
+<footer>Credentials remain on the server. This page never asks for or stores a GitHub token or runner-control secret. Admin session and MFA are required for every API operation.</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const token=()=>sessionStorage.getItem('cb_auth_jwt_token')||localStorage.getItem('cb_auth_jwt_token')||'';
+function say(message,kind=''){const n=$('notice');n.textContent=message;n.className='notice '+kind}
+function dot(id,kind){$(id).className='dot '+kind}
+async function api(path,options={}){
+ const t=token();if(!t)throw new Error('No UNIFIED7 session found. Sign in to the main app in this browser, then reopen this console.');
+ const response=await fetch(path,{...options,headers:{Authorization:'Bearer '+t,'Content-Type':'application/json',...(options.headers||{})},cache:'no-store'});
+ const body=await response.json().catch(()=>({}));
+ if(!response.ok)throw new Error(body.message||body.detail||body.error||('HTTP '+response.status));
+ return body;
+}
+async function refresh(){
+ $('dispatch').disabled=true;$('session').textContent='Checking…';dot('sessionDot','');
+ try{
+  const s=await api('/api/runner/admin/status');
+  $('session').textContent='Authenticated · MFA';dot('sessionDot','ok');
+  $('github').textContent=s.githubConfigured?'Configured':'Not configured';dot('githubDot',s.githubConfigured?'ok':'bad');
+  $('repository').textContent=s.repository||'—';
+  $('workflow').textContent=(s.branch||'—')+' / '+(s.allowedWorkflow||'—');
+  $('dispatch').disabled=!s.githubConfigured;
+  say(s.githubConfigured?'Admin session verified. Runner configuration is present.':'Admin session verified, but RUNNER_GITHUB_TOKEN is not configured on the server.',''+(s.githubConfigured?'good':''));
+ }catch(e){
+  $('session').textContent='Unavailable';dot('sessionDot','bad');$('github').textContent='Unknown';dot('githubDot','');
+  say(e.message,'error');
+ }
+}
+$('refresh').addEventListener('click',refresh);
+$('dispatch').addEventListener('click',async()=>{
+ if(!window.confirm('Dispatch runner-ci.yml on the configured branch? This starts a CI workflow; it does not deploy or move funds.'))return;
+ $('dispatch').disabled=true;$('result').textContent='Submitting request…';
+ try{const r=await api('/api/runner/admin/dispatch',{method:'POST',body:JSON.stringify({workflow:'runner-ci.yml'})});
+ $('result').textContent='GitHub accepted the dispatch request for '+r.repository+' · '+r.branch+'. Open GitHub Actions to inspect the run and final result.';
+ say('Dispatch request accepted. CI outcome is still pending.','good');
+ }catch(e){$('result').textContent='Dispatch failed: '+e.message;say('The CI request was not confirmed.','error');}
+ finally{await refresh();}
+});
+refresh();
+</script>
+</body></html>

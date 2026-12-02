@@ -2046,6 +2046,123 @@ app.use('/api/sovereign/analytics', treasuryAnalyticsRouter);
 app.use('/api/sovereign/universal', universalGatewayRouter);
 app.use('/api/sovereign/rebalancer', rebalancerRouter);
 app.use('/api/settlement', settlementCallbackRouter);
+// Browser console uses the existing authenticated admin session. Secrets stay server-side.
+const runnerDispatchLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 3,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { ok: false, error: 'rate_limited' }
+});
+
+const RUNNER_ALLOWED_REPOSITORY = 'whenwerisee-spec/unified7';
+const RUNNER_ALLOWED_WORKFLOW = 'runner-ci.yml';
+
+// Runner control fails closed in production unless the explicit admin allowlist is configured.
+// This is intentionally narrower than the legacy application-wide admin helper.
+function isRunnerAdminRequest(req: any): boolean {
+  const email = String(req.user?.email || '').trim().toLowerCase();
+  const configured = String(process.env.SOVEREIGN_ADMIN_EMAILS || '').trim();
+  if (!configured) return !IS_PRODUCTION && isAdminRequest(req);
+  const allowed = configured.split(',').map((item) => item.trim().toLowerCase()).filter(Boolean);
+  return Boolean(email) && allowed.includes(email);
+}
+
+function getRunnerDispatchConfig() {
+  const repository = String(process.env.RUNNER_GITHUB_REPOSITORY || RUNNER_ALLOWED_REPOSITORY).trim();
+  const branch = String(process.env.RUNNER_GITHUB_BRANCH || 'main').trim();
+  const token = String(process.env.RUNNER_GITHUB_TOKEN || '').trim();
+  const validRepository = repository === RUNNER_ALLOWED_REPOSITORY;
+  const validBranch = branch.length > 0
+    && branch.length <= 255
+    && !branch.startsWith('-')
+    && !branch.includes('..')
+    && !branch.includes('\\')
+    && !branch.includes('@{')
+    && /^[A-Za-z0-9_./-]+$/.test(branch);
+  return { repository, branch, token, validRepository, validBranch };
+}
+
+app.get('/api/runner/admin/status', requireAuth, requireMfa, (req: any, res: any) => {
+  if (!isRunnerAdminRequest(req)) {
+    return res.status(403).json({ ok: false, error: 'admin_required' });
+  }
+  const config = getRunnerDispatchConfig();
+  res.setHeader('Cache-Control', 'no-store');
+  return res.json({
+    ok: true,
+    service: 'unified7-runner-control',
+    mode: 'read-only-status-and-allowlisted-ci-dispatch',
+    timestamp: new Date().toISOString(),
+    githubConfigured: Boolean(config.token && config.validRepository && config.validBranch),
+    repository: config.validRepository ? config.repository : RUNNER_ALLOWED_REPOSITORY,
+    branch: config.validBranch ? config.branch : 'invalid_configuration',
+    allowedWorkflow: RUNNER_ALLOWED_WORKFLOW
+  });
+});
+
+app.post('/api/runner/admin/dispatch', requireAuth, requireMfa, runnerDispatchLimiter, async (req: any, res: any) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!isRunnerAdminRequest(req)) {
+    return res.status(403).json({ ok: false, error: 'admin_required' });
+  }
+  const workflow = String(req.body?.workflow || '');
+  if (workflow !== RUNNER_ALLOWED_WORKFLOW) {
+    return res.status(400).json({ ok: false, error: 'workflow_not_allowed' });
+  }
+  const { token, repository, branch, validRepository, validBranch } = getRunnerDispatchConfig();
+  if (!token) {
+    return res.status(503).json({ ok: false, error: 'github_runner_not_configured' });
+  }
+  if (!validRepository || !validBranch) {
+    return res.status(503).json({ ok: false, error: 'github_runner_configuration_invalid' });
+  }
+  try {
+    const response = await fetch(`https://api.github.com/repos/${repository}/actions/workflows/${RUNNER_ALLOWED_WORKFLOW}/dispatches`, {
+      method: 'POST',
+      signal: AbortSignal.timeout(10_000),
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ ref: branch })
+    });
+    if (!response.ok) {
+      // Do not return raw upstream response bodies to the browser.
+      console.warn('[RUNNER_DISPATCH_REJECTED]', {
+        upstreamStatus: response.status,
+        repository,
+        workflow: RUNNER_ALLOWED_WORKFLOW
+      });
+      return res.status(502).json({
+        ok: false,
+        error: 'github_dispatch_failed',
+        upstreamStatus: response.status
+      });
+    }
+    return res.status(202).json({
+      ok: true,
+      dispatched: RUNNER_ALLOWED_WORKFLOW,
+      repository,
+      branch,
+      requestedAt: new Date().toISOString()
+    });
+  } catch (error: any) {
+    const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
+    console.warn('[RUNNER_DISPATCH_ERROR]', {
+      repository,
+      workflow: RUNNER_ALLOWED_WORKFLOW,
+      code: timedOut ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_REQUEST_FAILED'
+    });
+    return res.status(502).json({
+      ok: false,
+      error: timedOut ? 'github_dispatch_timeout' : 'github_request_failed'
+    });
+  }
+});
+
 app.use('/api/runner', runnerControlRouter);
 
 // Require authenticated, MFA-verified sessions for all transaction surfaces.

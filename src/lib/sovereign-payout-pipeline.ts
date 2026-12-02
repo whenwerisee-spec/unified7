@@ -216,6 +216,27 @@ export async function executeSovereignPayoutPipeline(params: {
   const { symbol, amount, targetCurrency = 'CAD', splitWise = true, wiseAmount } = params;
   const steps: Record<string, any> = {};
 
+  // Fail closed: this pipeline contains live exchange orders and external payouts.
+  // Keep all money movement disabled until each rail has been independently
+  // verified and an operator explicitly enables the production feature flag.
+  if (process.env.UNIFIED7_LIVE_PAYOUTS_ENABLED !== 'true') {
+    return {
+      success: false,
+      steps: {
+        live_money_movement: {
+          success: false,
+          status: 'DISABLED_BY_DEFAULT',
+          reason: 'UNIFIED7_LIVE_PAYOUTS_ENABLED is not explicitly enabled.'
+        }
+      },
+      error: 'LIVE_PAYOUT_PIPELINE_DISABLED'
+    };
+  }
+
+  if (!Number.isFinite(amount) || amount <= 0 || !/^[A-Z0-9]{2,12}$/.test(String(symbol || '').toUpperCase())) {
+    return { success: false, steps, error: 'INVALID_PAYOUT_PARAMETERS' };
+  }
+
   console.log(`[PIPELINE] Starting sovereign payout: SELL ${amount} ${symbol} → ${targetCurrency}`);
 
   // ── STEP 1: Sell on Coinbase Advanced Trade ───────────────────────────────

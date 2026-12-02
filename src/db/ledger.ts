@@ -154,7 +154,7 @@ export interface LedgerIntegrityReport {
   warnings: LedgerIntegrityFinding[];
 }
 
-const configuredDbFilePath = String(process.env.SOVEREIGN_DB_FILE_PATH || '').trim();
+const configuredDbFilePath = String(process.env.SOVEREIGN_DB_FILE_PATH || process.env.LEDGER_DB_PATH || '').trim();
 const defaultDbFilePath = path.join(process.cwd(), 'src', 'db', 'database.json');
 const persistentMountAvailable = fs.existsSync('/data') && fs.statSync('/data').isDirectory();
 const configuredPath = configuredDbFilePath ? path.resolve(process.cwd(), configuredDbFilePath) : '';

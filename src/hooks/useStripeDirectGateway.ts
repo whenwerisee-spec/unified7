@@ -45,7 +45,7 @@ export interface StripePayoutReceipt {
   clearingMethod: string;
   auditHash: string;
   timestamp: string;
-  status: 'QUEUED_FOR_INTERBANK_SETTLEMENT' | 'SETTLED' | 'PROCESSING';
+  status: 'QUEUED_FOR_INTERBANK_SETTLEMENT' | 'SETTLED' | 'PROCESSING' | 'FAILED';
 }
 
 export function useStripeDirectGateway() {
@@ -175,8 +175,6 @@ export function useStripeDirectGateway() {
     setIsProcessing(true);
     setError(null);
 
-    const generatedPayoutId = `po_live_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-    const auditHash = `0x${Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}`;
 
     try {
       const res = await fetch('/api/stripe/payout', {
@@ -191,30 +189,44 @@ export function useStripeDirectGateway() {
       });
 
       const data = await res.json().catch(() => ({}));
-      
+      if (!res.ok) {
+        throw new Error(data.error || data.message || `Stripe payout request failed (HTTP ${res.status}).`);
+      }
+
+      // Never synthesize payout IDs, audit hashes, or success receipts locally.
+      const providerPayoutId = String(data.payoutId || data.id || '').trim();
+      const providerStatus = String(data.status || '').trim().toLowerCase();
+      if (!providerPayoutId || !providerStatus) {
+        throw new Error('STRIPE_PROVIDER_CONFIRMATION_INCOMPLETE: no provider payout ID and status were returned.');
+      }
+
       const receipt: StripePayoutReceipt = {
-        payoutId: data.payoutId || data.id || generatedPayoutId,
+        payoutId: providerPayoutId,
         amountUsd: params.amountUsd,
         amountCad: params.amountCad,
-        bankName: params.bankName || 'TD Canada Trust (CAD Commercial)',
-        accountMask: params.accountMask || 'Acct ***8821',
-        beneficiary: params.accountHolder || 'Marcel Laframboise',
-        clearingMethod: params.clearingMethod || 'Stripe ACH Express (Same-Day Clearing)',
-        auditHash: data.auditHash || auditHash,
-        timestamp: new Date().toUTCString(),
-        status: 'QUEUED_FOR_INTERBANK_SETTLEMENT'
+        bankName: String(data.destinationLabel || data.bankName || params.bankName || 'Provider destination not supplied'),
+        accountMask: String(data.accountMask || params.accountMask || 'Not supplied'),
+        beneficiary: String(data.beneficiary || params.accountHolder || 'Not supplied'),
+        clearingMethod: String(data.method || data.clearingMethod || 'Stripe payout'),
+        auditHash: String(data.auditHash || 'Not supplied by provider'),
+        timestamp: new Date().toISOString(),
+        status: ['failed', 'canceled'].includes(providerStatus)
+          ? 'FAILED'
+          : providerStatus === 'paid'
+            ? 'PROCESSING'
+            : 'QUEUED_FOR_INTERBANK_SETTLEMENT'
       };
 
       setLastReceipt(receipt);
 
-      // Record to internal clearing ledger
+      // A Stripe payout is not proof of beneficiary-bank credit. Keep it settling.
       const newEntry: StripeClearingLedgerEntry = {
         id: receipt.payoutId,
         type: 'payout',
         amountUsd: params.amountUsd,
         amountCad: params.amountCad,
-        currency: 'USD',
-        status: 'cleared',
+        currency: 'CAD',
+        status: ['failed', 'canceled'].includes(providerStatus) ? 'failed' : 'settling',
         clearingMethod: receipt.clearingMethod,
         payoutId: receipt.payoutId,
         auditHash: receipt.auditHash,

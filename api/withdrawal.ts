@@ -70,6 +70,24 @@ function cleanupWiseWebhookReplayCache(now = Date.now()) {
   }
 }
 
+/**
+ * Durable duplicate detection using the existing append-only audit log.
+ * No schema or ledger migration is required. Only successfully processed
+ * deliveries are considered final; failed deliveries remain retryable.
+ */
+function hasPersistedWiseWebhookReplay(replayKeys: string[], deliveryId: string): boolean {
+  const logs = db.execute('SELECT * FROM audit_logs') as any[];
+  return logs.some((log) => {
+    if (String(log?.action || '') !== 'WISE_WEBHOOK_PROCESSED' || String(log?.status || '') !== 'success') {
+      return false;
+    }
+    const details = parseTransactionDetails(String(log?.details || ''));
+    if (deliveryId && String(details?.deliveryId || '') === deliveryId) return true;
+    const priorKeys = Array.isArray(details?.replayKeys) ? details.replayKeys.map(String) : [];
+    return replayKeys.some((key) => priorKeys.includes(key));
+  });
+}
+
 function readWiseWebhookPublicKey(): string {
   const inlinePem = getWiseWebhookPublicKeyInlinePem();
   if (inlinePem) {
@@ -92,14 +110,14 @@ function readWiseWebhookPublicKey(): string {
   return String(fs.readFileSync(resolvedPath, 'utf8') || '').trim();
 }
 
-function getWiseWebhookRawBody(req: any): Buffer {
-  if (Buffer.isBuffer(req?.rawBody)) {
+function getWiseWebhookRawBody(req: any): Buffer | null {
+  if (Buffer.isBuffer(req?.rawBody) && req.rawBody.length > 0) {
     return req.rawBody;
   }
-  if (typeof req?.rawBody === 'string') {
+  if (typeof req?.rawBody === 'string' && req.rawBody.length > 0) {
     return Buffer.from(req.rawBody, 'utf8');
   }
-  return Buffer.from(JSON.stringify(req?.body || {}), 'utf8');
+  return null;
 }
 
 function verifyWiseWebhookSignature(req: any): { ok: boolean; reason?: string } {
@@ -112,10 +130,14 @@ function verifyWiseWebhookSignature(req: any): { ok: boolean; reason?: string } 
   if (!publicKey) {
     return { ok: false, reason: 'WISE_WEBHOOK_PUBLIC_KEY_NOT_CONFIGURED' };
   }
+  const rawBody = getWiseWebhookRawBody(req);
+  if (!rawBody) {
+    return { ok: false, reason: 'WISE_WEBHOOK_RAW_BODY_UNAVAILABLE' };
+  }
 
   try {
     const verify = crypto.createVerify('RSA-SHA256');
-    verify.update(getWiseWebhookRawBody(req));
+    verify.update(rawBody);
     verify.end();
     const isValid = verify.verify(publicKey, Buffer.from(signature, 'base64'));
     return isValid
@@ -134,7 +156,9 @@ function normalizeWiseWebhookPayload(req: any): WiseWebhookPayload {
     return req.body as WiseWebhookPayload;
   }
 
-  const raw = getWiseWebhookRawBody(req).toString('utf8');
+  const rawBody = getWiseWebhookRawBody(req);
+  if (!rawBody) return {};
+  const raw = rawBody.toString('utf8');
   try {
     return JSON.parse(raw) as WiseWebhookPayload;
   } catch {
@@ -205,7 +229,7 @@ function mergeTransactionDetails(txId: string, nextStatus: 'pending' | 'complete
   );
 }
 
-function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: string): { matchedTxId?: string; nextStatus?: string; reason: string } {
+function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: string, ownerUserId: string): { matchedTxId?: string; nextStatus?: string; reason: string } {
   const eventType = String(payload?.event_type || '').trim();
   const transferId = String(payload?.data?.resource?.id || payload?.data?.transfer_id || '').trim();
   if (!transferId) {
@@ -213,6 +237,7 @@ function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: str
   }
 
   const matches = (db.execute('SELECT * FROM transactions') as any[])
+    .filter((tx) => String(tx?.userId || tx?.user_id || '') === ownerUserId)
     .filter((tx) => String(tx?.wiseTransferId || '').trim() === transferId);
 
   if (matches.length !== 1) {
@@ -228,14 +253,12 @@ function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: str
     || ''
   ).trim().toLowerCase();
 
-  let nextStatus: 'completed' | 'failed' | 'processing' | null = null;
-  if (eventType === 'transfers#payout-failure') {
+  let nextStatus: 'failed' | 'processing' | null = null;
+  if (eventType === 'transfers#payout-failure' || ['rejected', 'cancelled', 'failed', 'bounced_back', 'funds_refunded'].includes(rawState)) {
     nextStatus = 'failed';
-  } else if (['outgoing_payment_sent', 'completed', 'settled'].includes(rawState)) {
-    nextStatus = 'completed';
-  } else if (['rejected', 'cancelled', 'failed', 'bounced_back', 'funds_refunded'].includes(rawState)) {
-    nextStatus = 'failed';
-  } else if (['incoming_payment_waiting', 'processing', 'funds_converted', 'pending'].includes(rawState)) {
+  } else if (['outgoing_payment_sent', 'completed', 'settled', 'incoming_payment_waiting', 'processing', 'funds_converted', 'pending'].includes(rawState)) {
+    // A Wise transfer-state event confirms provider workflow state, not a
+    // beneficiary-bank credit. Only a matching credit event may complete it.
     nextStatus = 'processing';
   }
 
@@ -249,19 +272,21 @@ function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: str
       lastOccurredAt: String(payload?.data?.occurred_at || payload?.sent_at || new Date().toISOString()),
       lastDeliveryId: deliveryId || null,
       transferId,
-      state: rawState || null
-    },
-    ...(nextStatus === 'completed' ? { wiseClearedAt: new Date().toISOString() } : {})
+      state: rawState || null,
+      bankCreditConfirmed: false
+    }
   });
 
   return {
     matchedTxId: String(tx.id),
     nextStatus,
-    reason: 'reconciled_by_transfer_id'
+    reason: nextStatus === 'processing'
+      ? 'provider_transfer_state_recorded_waiting_for_exact_credit_event'
+      : 'provider_transfer_failed'
   };
 }
 
-function reconcileWiseCreditEvent(payload: WiseWebhookPayload, deliveryId: string): { matchedTxId?: string; nextStatus?: string; reason: string } {
+function reconcileWiseCreditEvent(payload: WiseWebhookPayload, deliveryId: string, ownerUserId: string): { matchedTxId?: string; nextStatus?: string; reason: string } {
   const reference = String(payload?.data?.resource?.reference || '').trim();
   const amountValue = Number(
     payload?.data?.resource?.settled_amount?.value
@@ -281,6 +306,7 @@ function reconcileWiseCreditEvent(payload: WiseWebhookPayload, deliveryId: strin
   }
 
   const candidates = (db.execute('SELECT * FROM transactions') as any[])
+    .filter((tx) => String(tx?.userId || tx?.user_id || '') === ownerUserId)
     .filter((tx) => String(tx?.type || '') === 'WISE_WITHDRAWAL')
     .filter((tx) => ['pending', 'processing'].includes(String(tx?.status || '')))
     .filter((tx) => Math.abs(Number(tx?.amount || 0) - amountValue) < 0.000001)
@@ -295,32 +321,35 @@ function reconcileWiseCreditEvent(payload: WiseWebhookPayload, deliveryId: strin
   }
 
   const tx = candidates[0];
-  mergeTransactionDetails(String(tx.id), 'completed', {
+  // A Wise balance/SWIFT credit event proves a credit into a Wise balance,
+  // not receipt by an external beneficiary bank. Keep the withdrawal processing.
+  mergeTransactionDetails(String(tx.id), 'processing', {
     wiseWebhook: {
       lastEventType: String(payload?.event_type || ''),
       lastOccurredAt: String(payload?.data?.occurred_at || payload?.sent_at || new Date().toISOString()),
       lastDeliveryId: deliveryId || null,
       reference,
       creditedAmount: amountValue,
-      creditedCurrency: currency
-    },
-    wiseClearedAt: new Date().toISOString()
+      creditedCurrency: currency,
+      wiseBalanceCreditObserved: true,
+      beneficiaryBankCredit: 'NOT_VERIFIED'
+    }
   });
 
   return {
     matchedTxId: String(tx.id),
-    nextStatus: 'completed',
-    reason: 'reconciled_by_reference_amount_currency'
+    nextStatus: 'processing',
+    reason: 'wise_balance_credit_observed_beneficiary_bank_not_verified'
   };
 }
 
-function processWiseWebhook(payload: WiseWebhookPayload, deliveryId: string) {
+function processWiseWebhook(payload: WiseWebhookPayload, deliveryId: string, ownerUserId: string) {
   const eventType = String(payload?.event_type || '').trim();
   if (eventType === 'transfers#state-change' || eventType === 'transfers#payout-failure') {
-    return reconcileWiseTransferEvent(payload, deliveryId);
+    return reconcileWiseTransferEvent(payload, deliveryId, ownerUserId);
   }
-  if (eventType === 'swift-in#credit' || eventType === 'balances#credit' || eventType === 'balances#update') {
-    return reconcileWiseCreditEvent(payload, deliveryId);
+  if (eventType === 'swift-in#credit' || eventType === 'balances#credit') {
+    return reconcileWiseCreditEvent(payload, deliveryId, ownerUserId);
   }
   return { reason: 'audit_only_event' };
 }
@@ -592,14 +621,8 @@ const integrityTimer = setInterval(() => runLedgerIntegrityCheck('interval'), in
 (integrityTimer as any)?.unref?.();
 
 // Route contract endpoint kept for security test and middleware chain validation.
-withdrawalRouter.post('/disburse', (req: any, res: any) => {
-  if (!req.user) {
-    return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Authentication required' });
-  }
-  if (req.user.mfa !== true) {
-    return res.status(403).json({ error: 'MFA_REQUIRED', message: 'MFA verification required' });
-  }
-  return res.status(200).json({ ok: true, message: 'Withdrawal disburse endpoint ready' });
+withdrawalRouter.post('/disburse', requireRouterAuth, requireRouterMfa, (_req: any, res: any) => {
+  return res.status(503).json({ success: false, error: 'DISBURSEMENT_ADAPTER_NOT_CONNECTED', status: 'SAFE_STANDBY', message: 'No authenticated disbursement provider is connected. No payout was created.' });
 });
 
 let wiseApiEngine: WiseApiEngine | null = null;
@@ -695,6 +718,18 @@ function requireWiseOwner(req: any, res: any, next: any) {
   return next();
 }
 
+function requireLiveMoneyMovement(req: any, res: any, next: any) {
+  if (process.env.UNIFIED7_LIVE_PAYOUTS_ENABLED !== 'true') {
+    return res.status(503).json({
+      success: false,
+      status: 'SAFE_STANDBY',
+      error: 'LIVE_MONEY_MOVEMENT_DISABLED',
+      message: 'Live money movement is disabled until provider accounts, asset ownership, destination and settlement verification pass.'
+    });
+  }
+  return next();
+}
+
 function requireRouterMfa(req: any, res: any, next: any) {
   if (req.user?.mfa !== true) {
     return res.status(403).json({ error: 'MFA_REQUIRED', message: 'A verified MFA claim is required for money movement.' });
@@ -709,6 +744,9 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
   cleanupWiseWebhookReplayCache();
 
   const deliveryId = String(req.header('X-Delivery-Id') || '').trim();
+  if (!deliveryId) {
+    return res.status(400).json({ status: 'rejected', error: 'WISE_DELIVERY_ID_REQUIRED' });
+  }
   const isTestNotification = String(req.header('X-Test-Notification') || '').trim().toLowerCase() === 'true';
   const signatureCheck = verifyWiseWebhookSignature(req);
 
@@ -725,22 +763,37 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
 
   const payload = normalizeWiseWebhookPayload(req);
   const eventType = String(payload?.event_type || 'unknown').trim();
+  const profileId = String(
+    payload?.data?.profile_id
+    || payload?.data?.profileId
+    || payload?.data?.resource?.profile_id
+    || payload?.data?.resource?.profileId
+    || ''
+  ).trim();
+  if (!profileId) {
+    return res.status(403).json({ status: 'rejected', error: 'WISE_PROFILE_ID_REQUIRED' });
+  }
+  const linkedOwners = (db.execute('SELECT * FROM users') as any[])
+    .filter((user) => String(user?.wiseProfileId || user?.wise_profile_id || '').trim() === profileId);
+  if (linkedOwners.length !== 1) {
+    return res.status(403).json({ status: 'rejected', error: 'WISE_PROFILE_OWNER_NOT_UNIQUE' });
+  }
+  const ownerUserId = String(linkedOwners[0]?.id || linkedOwners[0]?.user_id || '').trim();
+  if (!ownerUserId) {
+    return res.status(403).json({ status: 'rejected', error: 'WISE_PROFILE_OWNER_ID_MISSING' });
+  }
   const replayKeys = buildWiseWebhookReplayKeys(payload, deliveryId);
   const duplicateKey = replayKeys.find((key) => wiseWebhookReplayCache.has(key));
+  const persistedDuplicate = hasPersistedWiseWebhookReplay(replayKeys, deliveryId);
 
-  if (duplicateKey) {
-    logger.info('Ignoring duplicate Wise webhook delivery', {
+  if (duplicateKey || persistedDuplicate) {
+    logger.info('Ignoring previously processed Wise webhook delivery', {
       deliveryId,
       eventType,
-      duplicateKey
+      duplicateKey: duplicateKey || 'persistent_audit_match'
     });
     return res.status(200).json({ status: 'ok', duplicate: true });
   }
-
-  const now = Date.now();
-  replayKeys.forEach((key) => {
-    wiseWebhookReplayCache.set(key, now);
-  });
 
   try {
     writeAuditLog('WISE_WEBHOOK_RECEIVED', 'success', {
@@ -753,10 +806,12 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
     });
 
     if (isTestNotification) {
+      const testAt = Date.now();
+      replayKeys.forEach((key) => wiseWebhookReplayCache.set(key, testAt));
       return res.status(200).json({ status: 'ok', test: true });
     }
 
-    const outcome = processWiseWebhook(payload, deliveryId);
+    const outcome = processWiseWebhook(payload, deliveryId, ownerUserId);
     logger.info('Processed Wise webhook', {
       deliveryId,
       eventType,
@@ -766,8 +821,11 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
     writeAuditLog('WISE_WEBHOOK_PROCESSED', 'success', {
       deliveryId: deliveryId || null,
       eventType,
+      replayKeys,
       outcome
     });
+    const processedAt = Date.now();
+    replayKeys.forEach((key) => wiseWebhookReplayCache.set(key, processedAt));
 
     return res.status(200).json({
       status: 'ok',
@@ -809,7 +867,7 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
  *   "network": "polygon" | "ethereum"
  * }
  */
-withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLiveMoneyMovement, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { destinationAddress, network } = req.body || {};
@@ -977,118 +1035,25 @@ withdrawalRouter.get('/settlements/poll', (_req, res) => {
  * Receives bank return notifications, executes atomic double-entry re-credits,
  * and restores 100% of principal to treasury reserves in sovereigns_interbank_vault.db.
  */
-withdrawalRouter.post('/pacs004-payment-return', async (req: any, res: any) => {
-  const { originalTxId, returnReason, returnAmountCad, lynxPcrn } = req.body || {};
-  const amountCad = Number(returnAmountCad || 0);
-
-  if (!originalTxId) {
-    return res.status(400).json({ error: 'INVALID_PAYLOAD', message: 'originalTxId is required' });
-  }
-
-  const timestamp = new Date().toISOString();
-  const returnTxId = `pacs004_return_${Date.now()}`;
-  const details = {
-    originalTxId,
-    returnReason: returnReason || 'INTERBANK_RETURN_REACCOUNTING',
-    lynxPcrn: lynxPcrn || 'CA20261014LYNX9920182701',
-    returnedAt: timestamp
-  };
-
-  try {
-    // 1. Update original transaction status to REVERSED_TO_BALANCE
-    db.execute('UPDATE transactions SET status = ? WHERE id = ?', ['REVERSED_TO_BALANCE', originalTxId]);
-
-    // 2. Insert double-entry re-credit row
-    db.execute(
-      'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [
-        returnTxId,
-        'user_marcel_main',
-        'RECEIVE',
-        'CAD',
-        amountCad,
-        amountCad / 1.3622,
-        Date.now(),
-        JSON.stringify(details),
-        `return_hash_${Date.now()}`,
-        'completed',
-        'Manulife Bank Return Rail (*5740)',
-        'Sovereign Treasury Cash Pool'
-      ]
-    );
-
-    // 3. Log audit event
-    db.execute(
-      'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [
-        `audit_pacs004_${Date.now()}`,
-        'user_marcel_main',
-        'ISO20022_PACS004_PAYMENT_RETURN_PROCESSED',
-        Date.now(),
-        '127.0.0.1',
-        'REVERSED_AND_RESTORED',
-        `Processed ISO 20022 pacs.004 return for tx ${originalTxId}. Re-credited CAD $${amountCad.toFixed(2)} to Treasury Reserve. Lynx PCRN: ${details.lynxPcrn}`
-      ]
-    );
-
-    // 4. Send email notification
-    try {
-      await sendServerlessEmail({
-        category: 'TRANSACTION_RECEIPT',
-        recipientEmail: 'mlaframboisemm@gmail.com',
-        recipientName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-        subject: `[FUNDS RESTORED] ISO 20022 Payment Return Processed for Tx ${originalTxId}`,
-        title: 'Payment Return & Re-Credit Confirmation',
-        bodyText: `Dear MARCEL WILLIAM JOEY LAFRAMBOISE,\n\nThis confirms that an ISO 20022 pacs.004 payment return notification was received for transfer ${originalTxId}.\n\nRe-Credited Amount: CAD $${amountCad.toFixed(2)}\nReturn Reason: ${details.returnReason}\nLynx PCRN: ${details.lynxPcrn}\n\nYour 100% principal balance has been re-credited to your Sovereign Treasury Cash Pool.`,
-        metadata: details
-      });
-    } catch {
-      // Non-fatal if email service is in standby
-    }
-
-    return res.json({
-      success: true,
-      returnTxId,
-      originalTxId,
-      amountCad,
-      status: 'FUNDS_RESTORED_TO_BALANCE',
-      message: `ISO 20022 pacs.004 return processed. CAD $${amountCad.toFixed(2)} successfully re-credited to Sovereign Treasury Cash Pool.`
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'PACS004_PROCESSING_FAILED', message: err?.message || 'Payment return processing failed' });
-  }
+/**
+ * Bank payment-return callbacks are disabled until the provider signature,
+ * original transaction ownership and bank-origin evidence can be verified.
+ */
+withdrawalRouter.post('/pacs004-payment-return', (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'BANK_RETURN_SIGNATURE_ADAPTER_NOT_CONNECTED',
+    status: 'SAFE_STANDBY',
+    message: 'Unauthenticated payment-return callbacks are disabled. No ledger reversal, re-credit, or notification was applied.'
+  });
 });
 
 /**
  * POST /api/withdrawal/initiate
  * Direct Bank Authorization & Interac Gateway Initiator for Manulife Bank and Canadian Financial Nodes
  */
-withdrawalRouter.post('/initiate', async (req: any, res: any) => {
-  const { bankId, amountCad } = req.body || {};
-  const amount = Number(amountCad || 0);
-
-  const bankNode = String(bankId || 'manulife').toLowerCase();
-  const timestamp = new Date().toISOString();
-  const sessionToken = `sov_bank_auth_${Date.now()}_${crypto.randomBytes(8).toString('hex')}`;
-
-  const manulifeUrl = 'https://www.manulifebank.ca';
-
-  writeAuditLog('DIRECT_BANK_AUTHORIZATION_INITIATED', 'success', {
-    bankNode,
-    amountCad: amount,
-    sessionToken,
-    timestamp
-  });
-
-  return res.json({
-    success: true,
-    bankId: bankNode,
-    bankName: bankNode.includes('manulife') ? 'Manulife Bank Primary (*5740)' : 'Canadian Financial Node',
-    authUrl: manulifeUrl,
-    authorizationToken: sessionToken,
-    status: 'AUTHORIZED_LIVE_CONNECTED',
-    message: `Direct banking session initialized for ${bankNode.toUpperCase()}. Redirecting to secure authorization portal.`
-  });
+withdrawalRouter.post('/initiate', requireRouterAuth, (_req: any, res: any) => {
+  return res.status(503).json({ success: false, error: 'BANK_AUTH_ADAPTER_NOT_CONNECTED', status: 'SAFE_STANDBY', message: 'No authenticated Manulife or bank authorization adapter is connected. No session token or authorization claim was created.' });
 });
 
 withdrawalRouter.post('/wise/reconcile', requireRouterAuth, requireWiseOwner, async (_req, res) => {
@@ -1164,7 +1129,7 @@ withdrawalRouter.post('/wise/card/simulate-pos', requireRouterAuth, wiseCardUnav
  *
  * The withdrawal amount is sourced from the internal ledger transaction only.
  */
-withdrawalRouter.post('/wise-direct-debit/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/wise-direct-debit/:txId', requireRouterAuth, requireRouterMfa, requireLiveMoneyMovement, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const { bankRouting, bankAccount, recipientName, currency, address, transferReference } = req.body;
 
@@ -1343,7 +1308,7 @@ withdrawalRouter.post('/wise-direct-debit/:txId', requireRouterAuth, requireRout
  *   "network": "polygon" | "ethereum"
  * }
  */
-withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLiveMoneyMovement, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { destinationAddress, network } = req.body || {};
@@ -1437,7 +1402,7 @@ withdrawalRouter.get('/wise-status/:transferId', requireRouterAuth, async (req: 
  *   "network": "polygon" | "ethereum"
  * }
  */
-withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLiveMoneyMovement, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { destinationAddress, network } = req.body || {};
@@ -1521,7 +1486,7 @@ withdrawalRouter.get('/ledger/balance', (_req, res) => {
  *   "network": "polygon" | "ethereum"
  * }
  */
-withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLiveMoneyMovement, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { destinationAddress, network } = req.body || {};
@@ -1597,7 +1562,7 @@ withdrawalRouter.get('/ledger/integrity', requireRouterAuth, (_req, res) => {
  *   "network": "polygon" | "ethereum"
  * }
  */
-withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLiveMoneyMovement, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { destinationAddress, network } = req.body || {};
@@ -1709,7 +1674,7 @@ withdrawalRouter.get('/ledger/transaction/:txId', requireRouterAuth, (req: any, 
  *   "network": "polygon" | "ethereum"
  * }
  */
-withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLiveMoneyMovement, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { destinationAddress, network } = req.body || {};
@@ -1885,7 +1850,7 @@ async function pollWiseTransferStatus(txId: string, wiseTransferId: string) {
  *   }
  * }
  */
-withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRouterMfa, requireLiveMoneyMovement, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = req.user?.id;
 
@@ -2095,7 +2060,7 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
  *   "network": "polygon" | "ethereum"
  * }
  */
-withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLiveMoneyMovement, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { destinationAddress, network } = req.body || {};
@@ -2147,7 +2112,7 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
  * 1) optional Wise conversion quote to CAD
  * 2) Stripe CAD payout execution
  */
-withdrawalRouter.post('/settle-cad/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/settle-cad/:txId', requireRouterAuth, requireRouterMfa, requireLiveMoneyMovement, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { sourceCurrency, transferReference } = req.body || {};
@@ -2305,7 +2270,7 @@ withdrawalRouter.post('/settle-cad/:txId', requireRouterAuth, requireRouterMfa, 
  *   "network": "polygon" | "ethereum"
  * }
  */
-withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLiveMoneyMovement, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { destinationAddress, network } = req.body || {};

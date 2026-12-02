@@ -72,10 +72,10 @@ export const StripeDirectGatewayPanel: React.FC = () => {
         bankName: bankDestination,
         accountMask: 'Acct ***8821',
         accountHolder: 'Marcel Laframboise',
-        clearingMethod: 'Stripe ACH Express (Same-Day Clearing)'
+        clearingMethod: 'Stripe payout (provider method unverified)'
       });
       setActiveReceiptModal(receipt);
-      setSuccessMessage(`Interbank payout of CA$${amtCad.toFixed(2)} dispatched to ${bankDestination}.`);
+      setSuccessMessage(`Stripe accepted payout ${receipt.payoutId}; beneficiary-bank credit is not yet confirmed.`);
     } catch {
       // Error handled by hook
     }
@@ -111,10 +111,10 @@ Status: ${r.status}`;
                 <h3 className="text-lg font-bold text-white">Stripe Direct Gateway</h3>
                 <span className="text-[10px] bg-emerald-500/20 text-emerald-300 font-mono px-2.5 py-0.5 rounded-full border border-emerald-500/30 flex items-center gap-1 font-semibold">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                  Direct Clearing Active
+                  Connection not verified
                 </span>
               </div>
-              <p className="text-xs text-slate-400">Automated interbank fiat clearing ledgers, real-time balances & instant bank payouts</p>
+              <p className="text-xs text-slate-400">Stripe balance and payout status are shown only when confirmed by Stripe; bank credit is not inferred.</p>
             </div>
           </div>
 
@@ -268,10 +268,10 @@ Status: ${r.status}`;
               </div>
               <button
                 type="submit"
-                disabled={isProcessing || !payoutAmountCad || parseFloat(payoutAmountCad) <= 0}
+                disabled={true}
                 className="w-full py-2.5 bg-[#635BFF] hover:bg-[#5349e0] disabled:opacity-50 text-white font-bold rounded-xl text-xs transition flex items-center justify-center space-x-2 shadow-lg shadow-[#635BFF]/25 cursor-pointer"
               >
-                {isProcessing ? <span>Dispatching Interbank Clearing...</span> : <span>Execute Direct Bank Payout</span>}
+                {isProcessing ? <span>Checking Stripe...</span> : <span>Payout disabled pending verified destination</span>}
               </button>
             </form>
           </div>

@@ -1,4 +1,5 @@
 import express from 'express';
+import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { db } from '../src/db/ledger.js';
 import { 
@@ -348,6 +349,161 @@ customRouter.post('/api/coinbase/quiz', requireAuth, (_req, res) => {
     message: 'No live Coinbase adapter is connected. No deposit, withdrawal, transfer, or reward was created.'
   });
 });
+/**
+ * GET /api/coinbase/accounts
+ * Authenticated, read-only Coinbase Advanced Trade account observation.
+ * This endpoint never writes to the UNIFIED7 ledger and never places orders.
+ */
+customRouter.get('/api/coinbase/accounts', requireAuth, async (req: any, res) => {
+  const ownerUserId = String(process.env.COINBASE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+  const ownerEmail = String(process.env.COINBASE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
+  if (!ownerUserId && !ownerEmail) {
+    return res.status(503).json({
+      success: false,
+      status: 'OWNER_BINDING_NOT_CONFIGURED',
+      authenticated: false,
+      readOnly: true,
+      error: 'COINBASE_OWNER_BINDING_REQUIRED'
+    });
+  }
+  const isOwner = Boolean(
+    (ownerUserId && String(req.user?.id || '') === ownerUserId) ||
+    (ownerEmail && String(req.user?.email || '').trim().toLowerCase() === ownerEmail)
+  );
+  if (!isOwner) {
+    return res.status(403).json({
+      success: false,
+      status: 'OWNER_BINDING_REQUIRED',
+      authenticated: false,
+      readOnly: true,
+      error: 'COINBASE_OWNER_ONLY'
+    });
+  }
+
+  const keyName = String(process.env.COINBASE_API_KEY_ID || '').trim();
+  const privateKey = String(process.env.COINBASE_API_SECRET_RAW || '').replace(/\\n/g, '\n').trim();
+
+  if (!keyName || !privateKey) {
+    return res.status(503).json({
+      success: false,
+      status: 'NOT_CONFIGURED',
+      authenticated: false,
+      readOnly: true,
+      error: 'COINBASE_CREDENTIALS_MISSING'
+    });
+  }
+
+  if (!/^organizations\\/[^/]+\\/apiKeys\\/[^/]+$/.test(keyName)) {
+    return res.status(503).json({
+      success: false,
+      status: 'CONFIGURATION_INVALID',
+      authenticated: false,
+      readOnly: true,
+      error: 'COINBASE_API_KEY_ID_FORMAT_INVALID'
+    });
+  }
+
+  const requestPath = '/api/v3/brokerage/accounts';
+  const now = Math.floor(Date.now() / 1000);
+  let token = '';
+  try {
+    token = jwt.sign(
+      {
+        iss: 'cdp',
+        nbf: now,
+        exp: now + 120,
+        sub: keyName,
+        uri: `GET api.coinbase.com${requestPath}`
+      },
+      privateKey,
+      {
+        algorithm: 'ES256',
+        header: {
+          kid: keyName,
+          nonce: crypto.randomBytes(16).toString('hex')
+        }
+      }
+    );
+  } catch {
+    return res.status(503).json({
+      success: false,
+      status: 'CONFIGURATION_INVALID',
+      authenticated: false,
+      readOnly: true,
+      error: 'COINBASE_PRIVATE_KEY_INVALID'
+    });
+  }
+
+  const cursor = String(req.query?.cursor || '').trim();
+  if (cursor.length > 1024) {
+    return res.status(400).json({
+      success: false,
+      status: 'INVALID_CURSOR',
+      readOnly: true,
+      error: 'COINBASE_CURSOR_TOO_LONG'
+    });
+  }
+  const query = new URLSearchParams({ limit: '250' });
+  if (cursor) query.set('cursor', cursor);
+
+  try {
+    const response = await fetch(`https://api.coinbase.com${requestPath}?${query.toString()}`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json'
+      },
+      signal: AbortSignal.timeout(12000)
+    });
+    const payload: any = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      return res.status(response.status === 401 || response.status === 403 ? 502 : 503).json({
+        success: false,
+        status: 'PROVIDER_AUTHENTICATION_FAILED',
+        authenticated: false,
+        readOnly: true,
+        providerStatus: response.status,
+        error: 'COINBASE_READ_ONLY_REQUEST_REJECTED'
+      });
+    }
+
+    const accounts = Array.isArray(payload?.accounts) ? payload.accounts : null;
+    if (!accounts) {
+      return res.status(502).json({
+        success: false,
+        status: 'PROVIDER_RESPONSE_INVALID',
+        authenticated: false,
+        readOnly: true,
+        error: 'COINBASE_ACCOUNTS_RESPONSE_INVALID'
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      status: 'AUTHENTICATED_READ_ONLY',
+      authenticated: true,
+      readOnly: true,
+      source: 'COINBASE_ADVANCED_TRADE_API',
+      observedAt: new Date().toISOString(),
+      accountCount: accounts.length,
+      accounts,
+      hasNext: Boolean(payload?.has_next),
+      cursor: payload?.cursor || null,
+      ledgerUpdated: false,
+      moneyMovementExecuted: false
+    });
+  } catch {
+    return res.status(503).json({
+      success: false,
+      status: 'PROVIDER_UNREACHABLE',
+      authenticated: false,
+      readOnly: true,
+      error: 'COINBASE_READ_ONLY_REQUEST_FAILED'
+    });
+  }
+});
+
 // GET & POST /api/coinbase/test
 customRouter.all('/api/coinbase/test', requireAuth, (_req, res) => {
   const configured = Boolean(process.env.COINBASE_API_KEY_ID && process.env.COINBASE_API_SECRET_RAW);

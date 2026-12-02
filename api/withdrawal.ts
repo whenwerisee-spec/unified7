@@ -701,6 +701,15 @@ function requireRouterMfa(req: any, res: any, next: any) {
   }
   return next();
 }
+
+// Default-deny the withdrawal API. Only the signed Wise webhook receiver and
+// its non-sensitive configuration health probe remain public.
+withdrawalRouter.use((req: any, res: any, next: any) => {
+  if (req.path === '/wise/webhooks' || req.path === '/wise/webhooks/health') {
+    return next();
+  }
+  return requireRouterAuth(req, res, next);
+});
 /**
  * POST /api/withdrawal/wise/webhooks
  * Public Wise webhook receiver with RSA signature verification and replay protection.
@@ -977,117 +986,29 @@ withdrawalRouter.get('/settlements/poll', (_req, res) => {
  * Receives bank return notifications, executes atomic double-entry re-credits,
  * and restores 100% of principal to treasury reserves in sovereigns_interbank_vault.db.
  */
-withdrawalRouter.post('/pacs004-payment-return', async (req: any, res: any) => {
-  const { originalTxId, returnReason, returnAmountCad, lynxPcrn } = req.body || {};
-  const amountCad = Number(returnAmountCad || 0);
-
-  if (!originalTxId) {
-    return res.status(400).json({ error: 'INVALID_PAYLOAD', message: 'originalTxId is required' });
-  }
-
-  const timestamp = new Date().toISOString();
-  const returnTxId = `pacs004_return_${Date.now()}`;
-  const details = {
-    originalTxId,
-    returnReason: returnReason || 'INTERBANK_RETURN_REACCOUNTING',
-    lynxPcrn: lynxPcrn || 'CA20261014LYNX9920182701',
-    returnedAt: timestamp
-  };
-
-  try {
-    // 1. Update original transaction status to REVERSED_TO_BALANCE
-    db.execute('UPDATE transactions SET status = ? WHERE id = ?', ['REVERSED_TO_BALANCE', originalTxId]);
-
-    // 2. Insert double-entry re-credit row
-    db.execute(
-      'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [
-        returnTxId,
-        'user_marcel_main',
-        'RECEIVE',
-        'CAD',
-        amountCad,
-        amountCad / 1.3622,
-        Date.now(),
-        JSON.stringify(details),
-        `return_hash_${Date.now()}`,
-        'completed',
-        'Manulife Bank Return Rail (*5740)',
-        'Sovereign Treasury Cash Pool'
-      ]
-    );
-
-    // 3. Log audit event
-    db.execute(
-      'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [
-        `audit_pacs004_${Date.now()}`,
-        'user_marcel_main',
-        'ISO20022_PACS004_PAYMENT_RETURN_PROCESSED',
-        Date.now(),
-        '127.0.0.1',
-        'REVERSED_AND_RESTORED',
-        `Processed ISO 20022 pacs.004 return for tx ${originalTxId}. Re-credited CAD $${amountCad.toFixed(2)} to Treasury Reserve. Lynx PCRN: ${details.lynxPcrn}`
-      ]
-    );
-
-    // 4. Send email notification
-    try {
-      await sendServerlessEmail({
-        category: 'TRANSACTION_RECEIPT',
-        recipientEmail: 'mlaframboisemm@gmail.com',
-        recipientName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-        subject: `[FUNDS RESTORED] ISO 20022 Payment Return Processed for Tx ${originalTxId}`,
-        title: 'Payment Return & Re-Credit Confirmation',
-        bodyText: `Dear MARCEL WILLIAM JOEY LAFRAMBOISE,\n\nThis confirms that an ISO 20022 pacs.004 payment return notification was received for transfer ${originalTxId}.\n\nRe-Credited Amount: CAD $${amountCad.toFixed(2)}\nReturn Reason: ${details.returnReason}\nLynx PCRN: ${details.lynxPcrn}\n\nYour 100% principal balance has been re-credited to your Sovereign Treasury Cash Pool.`,
-        metadata: details
-      });
-    } catch {
-      // Non-fatal if email service is in standby
-    }
-
-    return res.json({
-      success: true,
-      returnTxId,
-      originalTxId,
-      amountCad,
-      status: 'FUNDS_RESTORED_TO_BALANCE',
-      message: `ISO 20022 pacs.004 return processed. CAD $${amountCad.toFixed(2)} successfully re-credited to Sovereign Treasury Cash Pool.`
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'PACS004_PROCESSING_FAILED', message: err?.message || 'Payment return processing failed' });
-  }
+withdrawalRouter.post('/pacs004-payment-return', requireRouterMfa, (_req: any, res: any) => {
+  // A bank-return notification must be authenticated by the bank/provider
+  // signature, not by a browser session. No verified pacs.004 adapter is
+  // currently configured, so fail closed without changing the ledger.
+  return res.status(503).json({
+    success: false,
+    error: 'BANK_RETURN_ADAPTER_NOT_VERIFIED',
+    message: 'No cryptographically verified bank-return adapter is connected. No ledger entries were changed.'
+  });
 });
 
 /**
  * POST /api/withdrawal/initiate
  * Direct Bank Authorization & Interac Gateway Initiator for Manulife Bank and Canadian Financial Nodes
  */
-withdrawalRouter.post('/initiate', async (req: any, res: any) => {
-  const { bankId, amountCad } = req.body || {};
-  const amount = Number(amountCad || 0);
-
-  const bankNode = String(bankId || 'manulife').toLowerCase();
-  const timestamp = new Date().toISOString();
-  const sessionToken = `sov_bank_auth_${Date.now()}_${crypto.randomBytes(8).toString('hex')}`;
-
-  const manulifeUrl = 'https://www.manulifebank.ca';
-
-  writeAuditLog('DIRECT_BANK_AUTHORIZATION_INITIATED', 'success', {
-    bankNode,
-    amountCad: amount,
-    sessionToken,
-    timestamp
-  });
-
-  return res.json({
-    success: true,
-    bankId: bankNode,
-    bankName: bankNode.includes('manulife') ? 'Manulife Bank Primary (*5740)' : 'Canadian Financial Node',
-    authUrl: manulifeUrl,
-    authorizationToken: sessionToken,
-    status: 'AUTHORIZED_LIVE_CONNECTED',
-    message: `Direct banking session initialized for ${bankNode.toUpperCase()}. Redirecting to secure authorization portal.`
+withdrawalRouter.post('/initiate', requireRouterMfa, (_req: any, res: any) => {
+  // Do not represent a local redirect/session token as bank authorization.
+  // A real bank OAuth/consent adapter must be configured before this route
+  // can initiate an external authorization session.
+  return res.status(503).json({
+    success: false,
+    error: 'BANK_AUTHORIZATION_ADAPTER_NOT_CONNECTED',
+    message: 'No verified bank authorization adapter is connected. No bank session or transfer was created.'
   });
 });
 

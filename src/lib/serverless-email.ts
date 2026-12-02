@@ -28,9 +28,12 @@ export async function sendServerlessEmail(options: EmailDispatchOptions): Promis
   messageId?: string;
   error?: string;
 }> {
-  const recipient = options.recipientEmail || (await secretsManager.getSecret('ALERT_RECIPIENT_EMAIL', 'mlaframboisemm@gmail.com'));
-  const senderEmail = (await secretsManager.getSecret('SMTP_FROM', 'alerts@paydirect.sovereign'));
-  const senderName = (await secretsManager.getSecret('SMTP_FROM_NAME', 'Aegis Sovereign Protocol'));
+  const recipient = String(options.recipientEmail || await secretsManager.getSecret('ALERT_RECIPIENT_EMAIL') || '').trim();
+  const senderEmail = String(await secretsManager.getSecret('SMTP_FROM') || '').trim();
+  const senderName = String(await secretsManager.getSecret('SMTP_FROM_NAME') || 'UNIFIED7 Notifications').trim();
+  if (!recipient || !senderEmail) {
+    return { success: false, channel: 'serverless_standby', error: 'EMAIL_RECIPIENT_OR_SENDER_NOT_CONFIGURED' };
+  }
   const mailerSendKey = await secretsManager.getSecret('MAILERSEND_API_KEY');
 
   const formattedHtml = buildEmailTemplate(options);
@@ -52,7 +55,7 @@ export async function sendServerlessEmail(options: EmailDispatchOptions): Promis
       return {
         success: true,
         channel: 'mailersend_serverless',
-        messageId: (response as any)?.headers?.['x-message-id'] || `msg_${Date.now()}`
+        messageId: (response as any)?.headers?.['x-message-id'] || undefined
       };
     } catch (err: any) {
       console.warn('[SERVERLESS-EMAIL] MailerSend dispatch failed, falling back to SMTP:', err?.message || err);

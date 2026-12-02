@@ -23,8 +23,8 @@ export const getApiBase = (): string => {
     }
   }
 
-  // 4. Default Fallback (Dedicated to Principal)
-  return 'https://unified6-10v1.onrender.com';
+  // 4. Default to the current UNIFIED7 deployment; native builds should set VITE_API_BASE_URL explicitly.
+  return 'https://unified7-wszf.onrender.com';
 };
 
 export const API_BASE = getApiBase();

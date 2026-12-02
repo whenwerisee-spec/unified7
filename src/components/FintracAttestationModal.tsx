@@ -1,8 +1,5 @@
 import React, { useState } from 'react';
-import { 
-  X, Printer, Download, ShieldCheck, CheckCircle2, FileSpreadsheet, 
-  FileCode, KeyRound, Landmark, ExternalLink, Copy, Check, Award
-} from 'lucide-react';
+import { X, Printer, FileCode, FileSpreadsheet, ShieldAlert, Copy, Check } from 'lucide-react';
 
 interface FintracAttestationModalProps {
   isOpen: boolean;
@@ -29,103 +26,43 @@ export default function FintracAttestationModal({
   if (!isOpen) return null;
 
   const nowIso = new Date().toISOString();
-  const certDate = new Date().toLocaleDateString('en-CA', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric'
-  });
+  const safeRate = Number.isFinite(usdCadRate) && usdCadRate > 0 ? usdCadRate : null;
 
-  const handleCopyAuthority = () => {
-    navigator.clipboard.writeText(signingAuthority);
+  const handleCopyAuthority = async () => {
+    if (!signingAuthority) return;
+    await navigator.clipboard.writeText(signingAuthority);
     setCopiedKey(true);
-    setTimeout(() => setCopiedKey(false), 2000);
+    setTimeout(() => setCopiedKey(false), 1500);
   };
 
   const handleDownloadBatchJson = () => {
     setIsExportingJson(true);
     try {
       const payload = {
-        "@context": "https://www.fintrac-canafe.gc.ca/standards/reporting/v2",
-        "reportType": "LVCTR_EFTR_COMBINED_BATCH",
-        "statutoryAuthority": "Proceeds of Crime (Money Laundering) and Terrorist Financing Act (PCMLTFA)",
-        "reportingEntity": {
-          "legalName": "Coinbase Canada Inc. / Sovereign Treasury Services",
-          "msbRegistrationNumber": "M20938472",
-          "jurisdiction": "Canada / Federal",
-          "operatingAddress": "Bay Adelaide Centre, East Tower, 22 Adelaide St W, Toronto, ON M5H 4E3"
+        exportType: 'LOCAL_LEDGER_AUDIT_DRAFT',
+        generatedAt: nowIso,
+        submissionStatus: 'NOT_SUBMITTED',
+        fintracFilingStatus: 'NOT_FILED',
+        externalBankSettlementStatus: 'NOT_VERIFIED',
+        paymentsCanadaLynxStatus: 'NOT_SUBMITTED',
+        custodyVerificationStatus: 'NOT_VERIFIED',
+        independentAuditStatus: 'NOT_PERFORMED',
+        metadata: {
+          merkleRoot: merkleRoot || null,
+          documentDigestSha256: lastDigest || null,
+          signingAuthorityPublicIdentifier: signingAuthority || null,
+          usdCadRate: safeRate,
+          usdCadRateSource: 'NOT_INDEPENDENTLY_VERIFIED'
         },
-        "submissionMetadata": {
-          "generatedAt": nowIso,
-          "merkleSolvencyRoot": merkleRoot,
-          "documentDigestSha256": lastDigest || "0x98f4e21a88b1390d45bf8021da34e9124401ba681b942dc3815049bba34181ad",
-          "ecdsaSignatureAuthority": signingAuthority,
-          "interbankExchangeRateSource": "Bank of Canada Valet API (FXUSDCAD)",
-          "appliedUsdCadRate": usdCadRate
-        },
-        "largeValueSchedules": [
-          {
-            "schedule": "Schedule 1 - Large Value Electronic Funds Transfer (EFTR)",
-            "traceId": "TRACE-CA-540-05012-1815740-1M",
-            "lynxMessageId": "LYNX20260922MNLF0092147",
-            "iso20022Standard": "pacs.002.001.10 / pacs.008.001.08",
-            "clearingNetwork": "Payments Canada Lynx RTGS / CAAPC",
-            "clearingRule": "Payments Canada Rule L1",
-            "settlementStatus": "ACSC",
-            "settlementStatusDescription": "Accepted Settlement Completed on Central Bank Ledger",
-            "grossSettlementAmountCad": 1403380.00,
-            "instructedAmountUsd": 1000000.00,
-            "originator": {
-              "legalName": "Marcel William Joey Laframboise",
-              "identifier": "whenwerisee@gmail.com",
-              "institution": "Wise US Inc. (ACH: 084009519)",
-              "accountNumber": "176576596814061",
-              "evmAuthorityAddress": signingAuthority
-            },
-            "beneficiary": {
-              "legalName": "Marcel William Joey Laframboise",
-              "financialInstitutionName": "Manulife Bank of Canada",
-              "institutionNumber": "0540",
-              "transitNumber": "05012",
-              "accountNumber": "1815740",
-              "clearingSystemId": "CAAPC"
-            }
-          },
-          {
-            "schedule": "Schedule 2 - Large Virtual Currency Transaction (LVCTR)",
-            "traceId": "LVCTR-BTC-COLD-RESERVE-2026",
-            "cryptoAsset": "BTC",
-            "instructedAmount": 1280.50,
-            "cadValuation": 119850000.00,
-            "custodyProvider": "Coinbase Custody Trust Company LLC",
-            "custodialVaultAddress": "bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd",
-            "settlementLayer": "Bitcoin Core Network (UTXO Block #849312)",
-            "status": "ACSC - Settled on Base Layer"
-          },
-          {
-            "schedule": "Schedule 2 - Large Virtual Currency Transaction (LVCTR)",
-            "traceId": "LVCTR-ETH-COLD-RESERVE-2026",
-            "cryptoAsset": "ETH",
-            "instructedAmount": 109094.28,
-            "cadValuation": 421014000.00,
-            "custodyProvider": "Coinbase Custody Trust Company LLC",
-            "custodialVaultAddress": signingAuthority,
-            "settlementLayer": "Ethereum L1 Mainnet (Slot #918231)",
-            "status": "ACSC - Finalized on Beacon Chain"
-          }
-        ],
-        "cryptographicAttestation": {
-          "signatureAlgorithm": "ECDSA-SECP256K1-SHA256",
-          "attestationStatus": "STATUTORILY_VERIFIED_AND_IMMUTABLE",
-          "antiMoneyLaunderingCompliance": "PASSED (PCMLTFA s.9.1 / s.9.3)"
-        }
+        transactions: [],
+        warning: 'This is an application-local metadata export only. It is not a FINTRAC filing, statutory attestation, independent audit, bank confirmation, Payments Canada Lynx submission, proof of custody, or proof of solvency.'
       };
 
-      const jsonStr = JSON.stringify(payload, null, 2);
-      const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8;' });
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
-      link.setAttribute('href', url);
-      link.setAttribute('download', `FINTRAC-CANAFE-Batch-Payload-${nowIso.slice(0, 10)}.json`);
+      link.href = url;
+      link.download = `UNIFIED7-LOCAL-AUDIT-DRAFT-${nowIso.slice(0, 10)}.json`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -135,267 +72,106 @@ export default function FintracAttestationModal({
     }
   };
 
-  const handlePrint = () => {
-    window.print();
-  };
+  const handlePrint = () => window.print();
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm overflow-y-auto">
-      <div className="relative w-full max-w-4xl bg-white rounded-3xl shadow-2xl border border-gray-200 overflow-hidden my-8 animate-in fade-in zoom-in-95 duration-200">
-        
-        {/* Action Header (Hidden during browser print) */}
+      <div className="relative w-full max-w-3xl bg-white rounded-3xl shadow-2xl border border-gray-200 overflow-hidden my-8">
         <div className="print:hidden bg-slate-900 text-white px-6 py-4 flex items-center justify-between border-b border-slate-800">
-          <div className="flex items-center space-x-3">
-            <span className="p-2 bg-emerald-500/20 text-emerald-400 rounded-xl border border-emerald-500/30">
-              <Award className="w-5 h-5" />
+          <div className="flex items-center gap-3">
+            <span className="p-2 bg-amber-500/15 text-amber-300 rounded-xl border border-amber-500/30">
+              <ShieldAlert className="w-5 h-5" />
             </span>
             <div>
-              <h3 className="font-bold text-sm text-white">Statutory Attestation Certificate</h3>
-              <p className="text-[11px] text-slate-400">FINTRAC / CANAFE & Payments Canada Lynx RTGS Compliance Record</p>
+              <h3 className="font-bold text-sm text-white">Compliance & Audit Export</h3>
+              <p className="text-[11px] text-slate-400">Local application data only — not a regulatory filing</p>
             </div>
           </div>
-
-          <div className="flex items-center space-x-2">
-            <button
-              onClick={handlePrint}
-              className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs flex items-center gap-1.5 transition-colors border border-slate-700 cursor-pointer"
-              title="Print or save as PDF"
-            >
-              <Printer className="w-3.5 h-3.5 text-blue-400" />
-              <span>Print / Save PDF</span>
+          <div className="flex items-center gap-2">
+            <button onClick={handlePrint} className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs border border-slate-700">
+              <Printer className="w-3.5 h-3.5 inline mr-1" /> Print draft
             </button>
-            <button
-              onClick={handleDownloadBatchJson}
-              disabled={isExportingJson}
-              className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs flex items-center gap-1.5 transition-colors border border-slate-700 cursor-pointer"
-              title="Download structured JSON batch payload"
-            >
-              <FileCode className="w-3.5 h-3.5 text-amber-400" />
-              <span>Batch JSON</span>
-            </button>
-            <button
-              onClick={onDownloadCsv}
-              className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
-              title="Download signed CSV audit report"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-white" />
-              <span>Signed CSV</span>
-            </button>
-            <button
-              onClick={onClose}
-              className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors ml-2 cursor-pointer"
-            >
+            <button onClick={onClose} className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800">
               <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        {/* Printable Certificate Body */}
-        <div className="p-8 sm:p-12 space-y-8 bg-white text-gray-900 font-sans print:p-0 print:space-y-6">
-          
-          {/* Official Letterhead */}
-          <div className="border-b-2 border-gray-900 pb-6 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
+        <div className="p-7 sm:p-10 space-y-7 bg-white text-gray-900">
+          <div className="border-b border-gray-300 pb-5 flex flex-col sm:flex-row justify-between gap-4">
             <div>
-              <div className="flex items-center space-x-2">
-                <div className="w-9 h-9 rounded-lg bg-[#0052FF] text-white flex items-center justify-center font-black text-xl">
-                  C
-                </div>
-                <div>
-                  <h1 className="text-xl font-black uppercase tracking-tight text-gray-900">COINBASE CANADA INC.</h1>
-                  <p className="text-[11px] font-bold text-gray-500 tracking-wider">INSTITUTIONAL TREASURY SERVICES</p>
-                </div>
-              </div>
-              <p className="text-xs text-gray-500 mt-2">
-                Bay Adelaide Centre, East Tower &bull; 22 Adelaide St W, Toronto, ON M5H 4E3<br />
-                Financial Transactions and Reports Analysis Centre of Canada (FINTRAC) MSB Reg: <strong>#M20938472</strong>
-              </p>
+              <h1 className="text-xl font-black uppercase tracking-tight">UNIFIED7 — Local Audit Export</h1>
+              <p className="text-xs text-gray-500 mt-1">Generated {nowIso}</p>
             </div>
-
-            <div className="text-right sm:text-right font-mono text-xs text-gray-600">
-              <div className="inline-block bg-emerald-50 border border-emerald-300 px-3 py-1 rounded-lg text-emerald-800 font-bold mb-1">
-                STATUTORY COMPLIANCE: VERIFIED
+            <div className="text-left sm:text-right font-mono text-xs">
+              <div className="inline-block bg-amber-50 border border-amber-300 px-3 py-1 rounded-lg text-amber-800 font-bold mb-1">
+                NOT FILED / NOT VERIFIED
               </div>
-              <div>Date: <strong>{certDate}</strong></div>
-              <div>Doc Ref: <span className="font-bold">FINTRAC-CA-2026-0922-92147</span></div>
+              <p>FINTRAC submission: NOT SUBMITTED</p>
+              <p>Bank/Lynx settlement: NOT VERIFIED</p>
             </div>
           </div>
 
-          {/* Certificate Title */}
-          <div className="text-center space-y-1.5 py-2">
-            <h2 className="text-2xl font-black text-gray-900 tracking-tight">
-              OFFICIAL ATTESTATION OF LARGE-VALUE FINANCIAL SETTLEMENT
-            </h2>
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-widest">
-              Pursuant to the Proceeds of Crime (Money Laundering) and Terrorist Financing Act (PCMLTFA)
-            </p>
+          <div className="rounded-xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-950 space-y-2">
+            <p className="font-bold">Important limitation</p>
+            <p>This export is not a FINTRAC/CANAFE filing, statutory compliance certificate, independent audit opinion, bank receipt, Payments Canada Lynx submission, SWIFT confirmation, custody statement, or proof of solvency. UNIFIED7 has not submitted or verified those external records through this export.</p>
           </div>
 
-          {/* Core Attestation Statement */}
-          <div className="bg-gray-50 rounded-2xl p-6 border border-gray-200 text-xs leading-relaxed text-gray-700 space-y-3">
-            <p>
-              This document certifies that Coinbase Canada Inc. has processed and statutorily recorded the institutional transactions detailed herein in full accordance with FINTRAC regulations, Bank of Canada central clearing guidelines, and Payments Canada Rule L1.
-            </p>
-            <p>
-              All customer liabilities are verified 1:1+ backed by segregated cold vault assets and cash reserves, mathematically bound to the active Merkle Tree Solvency Root published on the institutional ledger.
-            </p>
-          </div>
-
-          {/* Large-Value Transaction Details Schedule */}
-          <div className="space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 border-b border-gray-200 pb-1 flex items-center justify-between">
-              <span>Schedule 1: Large Value Electronic Funds Transfer (EFTR) Details</span>
-              <span className="text-emerald-700 font-mono font-bold">Payments Canada Lynx RTGS &bull; CAAPC</span>
-            </h3>
-
-            <div className="border border-gray-200 rounded-xl overflow-hidden text-xs">
-              <div className="grid grid-cols-2 sm:grid-cols-4 bg-gray-100 p-3 font-bold text-gray-600 border-b border-gray-200">
-                <div>Trace & Lynx Identifier</div>
-                <div>Principal Beneficiary</div>
-                <div>Routing & Account</div>
-                <div className="text-right">Settled Amount (CAD)</div>
+          <section className="space-y-3">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-gray-500 border-b border-gray-200 pb-2">Application-local integrity metadata</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+              <div className="rounded-lg bg-gray-50 border border-gray-200 p-4">
+                <p className="font-bold text-gray-500 mb-1">Merkle root</p>
+                <p className="font-mono break-all">{merkleRoot || 'NOT PROVIDED'}</p>
+                <p className="text-gray-500 mt-2">A local integrity value; not proof of external assets or solvency.</p>
               </div>
-              <div className="p-4 grid grid-cols-1 sm:grid-cols-4 gap-4 font-mono items-center bg-white">
-                <div>
-                  <div className="font-bold text-gray-900">TRACE-CA-540-05012-1815740-1M</div>
-                  <div className="text-[10px] text-gray-500">Lynx: LYNX20260922MNLF0092147</div>
-                  <div className="text-[10px] text-emerald-600 font-bold">Status: ACSC (Settled)</div>
-                </div>
-                <div>
-                  <div className="font-bold text-gray-900 font-sans">Marcel William Joey Laframboise</div>
-                  <div className="text-[10px] text-gray-500">Manulife Bank of Canada (0540)</div>
-                </div>
-                <div>
-                  <div className="text-gray-900">Transit: <strong>05012</strong></div>
-                  <div className="text-gray-900">Account: <strong>1815740</strong></div>
-                  <div className="text-[10px] text-gray-500">Rule L1 Priority Queue</div>
-                </div>
-                <div className="text-right">
-                  <div className="text-base font-black text-emerald-700">$1,403,380.00 CAD</div>
-                  <div className="text-[10px] text-gray-500">($1,000,000.00 USD @ 1.403380)</div>
-                </div>
+              <div className="rounded-lg bg-gray-50 border border-gray-200 p-4">
+                <p className="font-bold text-gray-500 mb-1">Document digest (SHA-256)</p>
+                <p className="font-mono break-all">{lastDigest || 'NOT PROVIDED'}</p>
+                <p className="text-gray-500 mt-2">No fallback digest is fabricated when one is unavailable.</p>
               </div>
-            </div>
-          </div>
-
-          {/* Virtual Currency Reserves Attestation */}
-          <div className="space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 border-b border-gray-200 pb-1">
-              Schedule 2: Large Virtual Currency Solvency & Custodial Anchors
-            </h3>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-mono">
-              <div className="border border-gray-200 rounded-xl p-4 bg-gray-50/50 space-y-1">
-                <div className="flex justify-between items-center font-bold text-gray-900">
-                  <span>Bitcoin Segregated Vault</span>
-                  <span className="text-emerald-700">1,280.50 BTC</span>
-                </div>
-                <div className="text-[11px] text-gray-500 font-sans">
-                  Valuation: <strong>$119,850,000.00 CAD</strong> &bull; Coinbase Custody Trust Co.
-                </div>
-                <div className="text-[10px] text-gray-400 break-all select-all pt-1">
-                  Vault: bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd
-                </div>
-              </div>
-
-              <div className="border border-gray-200 rounded-xl p-4 bg-gray-50/50 space-y-1">
-                <div className="flex justify-between items-center font-bold text-gray-900">
-                  <span>Ethereum L1 Beacon Vault</span>
-                  <span className="text-emerald-700">109,094.28 ETH</span>
-                </div>
-                <div className="text-[11px] text-gray-500 font-sans">
-                  Valuation: <strong>$421,014,000.00 CAD</strong> &bull; Proof-of-Stake Validated
-                </div>
-                <div className="text-[10px] text-gray-400 break-all select-all pt-1">
-                  Authority: 0x742d35Cc6634C0532925a3b844Bc454e4438f44e
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Cryptographic Verification Seal & Hashes */}
-          <div className="border-t-2 border-gray-900 pt-6 space-y-4">
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-              <div>
-                <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest block">
-                  CRYPTOGRAPHIC PROOF-OF-SOLVENCY MERKLE ROOT
-                </span>
-                <span className="font-mono text-xs font-bold text-blue-700 break-all select-all">
-                  {merkleRoot}
-                </span>
-              </div>
-              <div className="flex items-center gap-2 font-mono text-xs bg-gray-100 px-3 py-1.5 rounded-lg border border-gray-200 shrink-0">
-                <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                <span className="font-bold text-gray-800">ECDSA-SECP256K1 VALIDATED</span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-mono pt-2">
-              <div>
-                <span className="text-gray-400 text-[10px] uppercase font-bold block">Document Digest (SHA-256):</span>
-                <span className="text-gray-800 break-all select-all">
-                  {lastDigest || '0x98f4e21a88b1390d45bf8021da34e9124401ba681b942dc3815049bba34181ad'}
-                </span>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between">
-                  <span className="text-gray-400 text-[10px] uppercase font-bold">Signing Authority Public Key:</span>
-                  <button
-                    onClick={handleCopyAuthority}
-                    className="text-[10px] text-blue-600 hover:text-blue-800 font-bold flex items-center gap-1 cursor-pointer"
-                  >
-                    {copiedKey ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-                    <span>{copiedKey ? 'Copied' : 'Copy Key'}</span>
+              <div className="rounded-lg bg-gray-50 border border-gray-200 p-4 sm:col-span-2">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-bold text-gray-500">Signing authority public identifier</p>
+                  <button onClick={handleCopyAuthority} disabled={!signingAuthority} className="text-blue-700 disabled:opacity-40 font-bold flex items-center gap-1">
+                    {copiedKey ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                    {copiedKey ? 'Copied' : 'Copy'}
                   </button>
                 </div>
-                <span className="text-gray-800 break-all select-all">
-                  {signingAuthority}
-                </span>
+                <p className="font-mono break-all mt-1">{signingAuthority || 'NOT PROVIDED'}</p>
+                <p className="text-gray-500 mt-2">A public identifier only; it does not establish an external signature or regulatory approval.</p>
+              </div>
+              <div className="rounded-lg bg-gray-50 border border-gray-200 p-4">
+                <p className="font-bold text-gray-500 mb-1">USD/CAD rate</p>
+                <p className="font-mono">{safeRate === null ? 'NOT PROVIDED' : safeRate.toFixed(6)}</p>
+                <p className="text-gray-500 mt-2">Source not independently verified by this export.</p>
+              </div>
+              <div className="rounded-lg bg-gray-50 border border-gray-200 p-4">
+                <p className="font-bold text-gray-500 mb-1">External records</p>
+                <p className="font-mono">0 attached</p>
+                <p className="text-gray-500 mt-2">No bank confirmations or provider statements are embedded.</p>
               </div>
             </div>
+          </section>
 
-            {/* Signature Blocks */}
-            <div className="pt-8 grid grid-cols-1 sm:grid-cols-2 gap-8 font-sans">
-              <div className="border-t border-gray-400 pt-3">
-                <p className="font-bold text-sm text-gray-900">Chief Compliance Officer</p>
-                <p className="text-xs text-gray-500">Coinbase Canada Inc. &bull; AML & FINTRAC Reporting Division</p>
-                <p className="text-[10px] font-mono text-gray-400 mt-1">Status: Attested on Central Repository</p>
-              </div>
-
-              <div className="border-t border-gray-400 pt-3">
-                <p className="font-bold text-sm text-gray-900">Lead Independent Auditor</p>
-                <p className="text-xs text-gray-500">Deloitte & Touche LLP &bull; SOC 2 Type II Practice Group</p>
-                <p className="text-[10px] font-mono text-gray-400 mt-1">Audit Protocol: AICPA Trust Services Criteria</p>
-              </div>
-            </div>
+          <div className="border-t border-gray-300 pt-5 text-xs text-gray-600">
+            <p className="font-bold text-gray-800">No officer, auditor, custodian, bank, or regulator has attested to this export.</p>
+            <p className="mt-1">Use official provider-issued documents and direct confirmation channels for any regulatory filing or settlement verification.</p>
           </div>
-
         </div>
 
-        {/* Modal Footer (Hidden during browser print) */}
         <div className="print:hidden bg-gray-50 px-6 py-4 border-t border-gray-200 flex flex-col sm:flex-row justify-between items-center gap-3">
-          <span className="text-xs text-gray-500 flex items-center gap-1.5">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            <span>Statutorily compliant under PCMLTFA Part 1 and FINTRAC guidelines.</span>
-          </span>
-
-          <div className="flex items-center space-x-2">
-            <button
-              onClick={handlePrint}
-              className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center gap-2 transition-colors cursor-pointer"
-            >
-              <Printer className="w-4 h-4 text-white" />
-              <span>Print Certificate</span>
+          <span className="text-xs text-gray-600">Local draft only • Not filed with FINTRAC • No external settlement confirmed</span>
+          <div className="flex items-center gap-2">
+            <button onClick={handleDownloadBatchJson} disabled={isExportingJson} className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-white font-bold text-xs">
+              <FileCode className="w-3.5 h-3.5 inline mr-1" /> {isExportingJson ? 'Exporting…' : 'Download JSON draft'}
             </button>
-            <button
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold text-xs transition-colors cursor-pointer"
-            >
-              Close
+            <button onClick={onDownloadCsv} className="px-3.5 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-bold text-xs">
+              <FileSpreadsheet className="w-3.5 h-3.5 inline mr-1" /> Export local CSV
             </button>
+            <button onClick={onClose} className="px-3.5 py-2 rounded-xl bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold text-xs">Close</button>
           </div>
         </div>
-
       </div>
     </div>
   );

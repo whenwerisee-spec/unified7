@@ -22,6 +22,14 @@ function isWiseScaRejected(response: Response): { required: boolean; oneTimeToke
   return { required: false };
 }
 
+export function stableWiseCustomerTransactionId(ledgerId: string, operation = 'outbound'): string {
+  const hex = crypto.createHash('sha256').update(`unified7:wise-${String(operation || 'outbound').trim()}:${String(ledgerId || '').trim()}`).digest('hex').slice(0, 32).split('');
+  hex[12] = '5';
+  hex[16] = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16);
+  const value = hex.join('');
+  return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`;
+}
+
 function normalizeTransferReference(reference: string | undefined, fallback: string): string {
   const value = String(reference || '').trim();
   const base = value.length > 0 ? value : fallback;
@@ -70,6 +78,7 @@ export interface WiseConversionQuote {
 export interface WiseExecutionResult {
   transferId: string;
   payInMethod: string;
+  customerTransactionId?: string;
 }
 
 interface WisePaymentOption {
@@ -395,7 +404,7 @@ export class WiseApiEngine {
         body: JSON.stringify({
           targetAccount: recipientId,
           quoteUuid: quote.id,
-          customerTransactionId: crypto.randomUUID(), // Enforces idempotency
+          customerTransactionId: stableWiseCustomerTransactionId(ledgerId, 'direct-debit'), // Enforces pay-in idempotency
           details: {
             reference: transferReference
           }
@@ -486,7 +495,8 @@ export class WiseApiEngine {
 
       return {
         transferId: String(transfer.id),
-        payInMethod: fundedWith
+        payInMethod: fundedWith,
+        customerTransactionId: stableWiseCustomerTransactionId(ledgerId)
       };
     } catch (err: any) {
       logger.error('Direct debit execution failed', {
@@ -568,7 +578,7 @@ export class WiseApiEngine {
   /**
    * Executes a complete outbound transfer
    * Sends funds FROM your Wise balance TO a recipient bank account
-   * Supports global recipients and multi-currency
+   * Current app adapter: USD ABA recipient; source balance may be CAD or USD.
    * @param ledgerId - Your ledger transaction ID (for audit trail)
    * @param amount - Amount to send
    * @param sourceCurrency - Currency in your Wise balance
@@ -627,16 +637,12 @@ export class WiseApiEngine {
 
       const quote = await quoteResponse.json();
       const enabledPayInMethods = WiseApiEngine.extractEnabledPayInMethods(quote);
+      // This is a Wise-balance cash-out route. Never fall back to pulling
+      // funds from a linked external bank account if the Wise balance rail fails.
       const selectedPayInMethod = WiseApiEngine.pickPayInMethod(enabledPayInMethods, [
-        'BALANCE',
-        'DIRECT_DEBIT',
-        'BANK_TRANSFER'
+        'BALANCE'
       ]);
-      const payInCandidates = WiseApiEngine.orderPayInMethods(enabledPayInMethods, [
-        'BALANCE',
-        'DIRECT_DEBIT',
-        'BANK_TRANSFER'
-      ]);
+      const payInCandidates = selectedPayInMethod ? ['BALANCE'] : [];
 
       if (!selectedPayInMethod) {
         throw new Error('OUTBOUND_BALANCE_UNAVAILABLE: No enabled Wise payment option found for this transfer quote');
@@ -662,7 +668,7 @@ export class WiseApiEngine {
         body: JSON.stringify({
           targetAccount: recipientId,
           quoteUuid: quote.id,
-          customerTransactionId: crypto.randomUUID(),
+          customerTransactionId: stableWiseCustomerTransactionId(ledgerId),
           details: {
             reference: resolvedReference
           }

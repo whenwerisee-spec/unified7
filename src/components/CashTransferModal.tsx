@@ -175,7 +175,7 @@ export default function CashTransferModal({
     const action = params.get('action');
     const transferId = params.get('transfer_id') || params.get('state');
     const code = params.get('code');
-    const callbackWarning = params.get('warning');
+    const callbackError = params.get('error');
     const callbackBankKey = params.get('bank_key');
     const sessionId = params.get('session_id');
     const paymentIntentId = params.get('payment_intent') || params.get('payment_intent_client_secret');
@@ -225,6 +225,22 @@ export default function CashTransferModal({
       finalizeStripeCallback();
     }
 
+    if (action === 'finalize_interac' && callbackError) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+      const message = `Bank authorization did not complete: ${callbackError}. No balance was changed.`;
+      setLocalError(message);
+      showToast(message, 'error');
+      return;
+    }
+
+    if (action === 'finalize_interac' && transferId && !code) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+      const message = 'The bank did not return an authorization code. No settlement or balance change was recorded.';
+      setLocalError(message);
+      showToast(message, 'error');
+      return;
+    }
+
     if (action === 'finalize_interac' && transferId && code) {
       if (!isAuthenticated) {
         // App.tsx hook needs to complete its secure code exchange first!
@@ -236,11 +252,7 @@ export default function CashTransferModal({
       const finalizeRedirectionCallback = async () => {
         const bankKey = callbackBankKey || activeSelectedBankKey || localStorage.getItem('cb_active_selected_bank_key') || 'Tangerine';
         const bankName = activeSelectedBankName || localStorage.getItem('cb_active_selected_bank_name') || callbackBankKey || 'Tangerine';
-        if (callbackWarning === 'MISSING_CODE_FALLBACK') {
-          showToast('Bank did not return OAuth code. Continuing settlement using verified callback fallback.', 'info');
-        } else {
-          showToast('Clearing interbank OAuth authorization code...', 'info');
-        }
+        showToast('Checking bank authorization result. No funds will be moved without a verified settlement response.', 'info');
         
         try {
           const res = await fetch(buildApiUrl('/api/v1/interac/finalize'), {
@@ -259,10 +271,19 @@ export default function CashTransferModal({
           }
 
           const resData = await res.json();
-          const clearinghouseHash = resData.tracking_reference_id;
-          
-          const isDeposit = resData.operation_type ? (resData.operation_type === 'DEPOSIT') : (resData.status === 'DEPOSITED');
-          const amountUsd = Number(resData.amount_usd || (isDeposit ? 110.12 : 36.71));
+          const clearinghouseHash = String(resData.tracking_reference_id || '').trim();
+          const isDeposit = resData.operation_type === 'DEPOSIT';
+          const amountUsd = Number(resData.amount_usd);
+          if (
+            resData.externalSettlementVerified !== true ||
+            !String(resData.externalConfirmationId || '').trim() ||
+            !clearinghouseHash ||
+            !Number.isFinite(amountUsd) ||
+            amountUsd <= 0 ||
+            !['DEPOSITED', 'DISPATCHED_SETTLED'].includes(String(resData.status || ''))
+          ) {
+            throw new Error('The response did not contain independent bank settlement confirmation. No balance was changed.');
+          }
           
           if (isDeposit) {
             onAddTransaction({

@@ -209,6 +209,40 @@ export const WithdrawalInitiateSchema: ValidationSchema = {
   }
 };
 
+// Payload contract for the authenticated FAPI bank authorization initiation route.
+export const BankAuthorizationInitiateSchema: ValidationSchema = {
+  amount: {
+    type: 'decimal',
+    required: true,
+    customValidator: (value: string) => {
+      const num = Number(value);
+      return Number.isFinite(num) && num > 0 && num <= 100000;
+    }
+  },
+  bankId: {
+    type: 'string',
+    required: true,
+    enum: ['rbc', 'td', 'scotiabank', 'bmo', 'cibc', 'tangerine', 'desjardins', 'nationalbank', 'simplii', 'vancity', 'meridian', 'atb', 'coastcapital'],
+    max: 20
+  },
+  operation_type: {
+    type: 'string',
+    required: false,
+    enum: ['DEPOSIT', 'WITHDRAWAL'],
+    max: 20
+  },
+  fxRate: {
+    type: 'decimal',
+    required: false,
+    customValidator: (value: string) => Number.isFinite(Number(value)) && Number(value) > 0
+  },
+  fxRateSource: {
+    type: 'string',
+    required: false,
+    max: 80
+  }
+};
+
 export const ETransferSchema: ValidationSchema = {
   amount: {
     type: 'decimal',

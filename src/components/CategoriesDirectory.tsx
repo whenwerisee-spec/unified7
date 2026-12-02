@@ -27,7 +27,7 @@ export interface PlatformCategory {
     subTab?: string;
     directHash: string;
     description: string;
-    status: 'ACTIVE' | 'VERIFIED' | 'CONNECTED';
+    status: 'ACTIVE' | 'VERIFIED' | 'CONNECTED' | 'NOT_CONNECTED' | 'READ_ONLY';
   }[];
 }
 
@@ -39,16 +39,16 @@ export default function CategoriesDirectory({ onNavigateToTab, showToast }: Cate
     {
       id: 'banking',
       name: '1. Banking & Fiat Rails (Payments Canada & Wise)',
-      badge: 'LYNX RTGS',
-      description: 'Canadian wholesale RTGS, Interac e-Transfer® direct deposit, Manulife Bank #540 / 05012 / 1815740, and Wise US Inc wire infrastructure.',
+      badge: 'LOCAL / READ-ONLY',
+      description: 'Local bank-rail request and message tooling. No production Canadian bank/Lynx settlement adapter is connected; Wise profile and balance checks are read-only.',
       icon: Landmark,
       color: 'from-blue-600 to-indigo-700',
       primaryLink: '#/banking',
       primaryTab: 'banking',
       pages: [
-        { id: 'bank-lynx', title: 'Payments Canada Lynx Wholesale Clearing', tab: 'banking', directHash: '#/banking', description: 'Wholesale direct deposit to Manulife Bank of Canada (Account 1815740 / Transit 05012 / Cheque #026).', status: 'VERIFIED' },
-        { id: 'bank-interac', title: 'Interac® e-Transfer & Autodeposit Rail', tab: 'interac', directHash: '#/interac', description: 'Real-time retail clearing into Canadian chartered banks with instant reference vouchers.', status: 'ACTIVE' },
-        { id: 'bank-wise', title: 'Wise US Inc Fedwire / ACH Clearing', tab: 'banking', directHash: '#/banking', description: 'Routing 084009519 & Account 176576596814061 operational treasury bridge.', status: 'CONNECTED' }
+        { id: 'bank-lynx', title: 'Payments Canada Lynx Wholesale Clearing', tab: 'banking', directHash: '#/banking', description: 'Local ISO 20022 PACS.008 draft generation only; no bank or Lynx submission/confirmation adapter is connected.', status: 'NOT_CONNECTED' },
+        { id: 'bank-interac', title: 'Interac® e-Transfer & Autodeposit Rail', tab: 'interac', directHash: '#/interac', description: 'No signed Interac provider webhook or bank transfer adapter is connected; no deposit or cashout is confirmed.', status: 'NOT_CONNECTED' },
+        { id: 'bank-wise', title: 'Wise Multi-Currency API', tab: 'banking', directHash: '#/banking', description: 'Authenticated profile/balance checks are read-only; outbound payout is not connected to the UNIFIED7 cash ledger.', status: 'READ_ONLY' }
       ]
     },
     {
@@ -364,7 +364,7 @@ export default function CategoriesDirectory({ onNavigateToTab, showToast }: Cate
                         <span className="text-xs font-bold text-white group-hover:text-indigo-300 transition-colors flex items-center gap-1.5">
                           {page.title}
                         </span>
-                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 shrink-0">
+                        <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${page.status === 'NOT_CONNECTED' ? 'bg-amber-500/10 text-amber-300 border border-amber-500/30' : page.status === 'READ_ONLY' ? 'bg-blue-500/10 text-blue-300 border border-blue-500/30' : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'}`}>
                           {page.status}
                         </span>
                       </div>

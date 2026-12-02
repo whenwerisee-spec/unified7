@@ -56,6 +56,12 @@ async function run() {
     throw new Error('Expected authenticated session cookie.');
   }
 
+  // The repository BankRegistry contains localhost/mock URLs, not a real
+  // Tangerine OAuth/FAPI endpoint. Production must fail closed rather than
+  // redirecting a customer to the bank's generic homepage with OAuth parameters.
+  delete process.env.BANK_AUTH_URL_TANGERINE;
+  delete process.env.FAPI_AUTH_URL_TANGERINE;
+
   const initRes = await fetch('http://localhost:4011/api/withdraw/redirect', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', cookie },
@@ -63,32 +69,17 @@ async function run() {
   });
 
   const initJson = await initRes.json() as { authorization_redirect_url?: string; state?: string; error?: string; message?: string };
-  if (!initRes.ok) {
-    throw new Error(`Initiation failed (${initRes.status}): ${initJson.error || ''} ${initJson.message || ''}`.trim());
+  if (initRes.status !== 503 || initJson.error !== 'BANK_AUTH_URL_NOT_CONFIGURED') {
+    throw new Error(`Expected fail-closed 503 for an unconfigured bank OAuth endpoint; received ${initRes.status}: ${initJson.error || ''} ${initJson.message || ''}`.trim());
   }
 
-  const redirectUrl = String(initJson.authorization_redirect_url || '');
-  const state = String(initJson.state || '');
-  if (!redirectUrl || !state) {
-    throw new Error('Expected authorization_redirect_url and state from initiation response.');
-  }
-
-  const parsed = new URL(redirectUrl);
-  const opType = parsed.searchParams.get('operation_type');
-  const operation = parsed.searchParams.get('operation');
-
-  if (!parsed.hostname.toLowerCase().includes('tangerine.ca')) {
-    throw new Error(`Unexpected redirect host: ${parsed.hostname}`);
-  }
-  if (opType !== 'WITHDRAWAL' || operation !== 'WITHDRAWAL') {
-    throw new Error(`Unexpected operation flags: operation_type=${opType}, operation=${operation}`);
+  if (initJson.authorization_redirect_url || initJson.state) {
+    throw new Error('An unconfigured bank endpoint must not create redirect state or return an authorization URL.');
   }
 
   console.log('status', initRes.status);
-  console.log('state', state);
-  console.log('redirect', redirectUrl);
-  console.log('operation_type', opType);
-  console.log('operation', operation);
+  console.log('error', initJson.error);
+  console.log('Withdrawal redirect correctly failed closed: no generic bank homepage redirect was created.');
 }
 
 run()

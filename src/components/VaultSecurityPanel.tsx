@@ -79,6 +79,11 @@ export const VaultSecurityPanel: React.FC = () => {
   const [transferAmount, setTransferAmount] = useState<string>('');
   const [isTransferring, setIsTransferring] = useState<boolean>(false);
   const [txHash, setTxHash] = useState<string | null>(null);
+  const [vaultSendRecipient, setVaultSendRecipient] = useState<string>('');
+  const [vaultSendAmount, setVaultSendAmount] = useState<string>('');
+  const [vaultSendAsset, setVaultSendAsset] = useState<'ETH' | 'USDC'>('ETH');
+  const [vaultSendReview, setVaultSendReview] = useState<{ recipient: string; amount: string; asset: 'ETH' | 'USDC' } | null>(null);
+  const [isVaultSendPending, setIsVaultSendPending] = useState<boolean>(false);
 
   // Wormhole Cross-Chain Bridging State
   const [sourceChain, setSourceChain] = useState<string>('ethereum');
@@ -92,7 +97,12 @@ export const VaultSecurityPanel: React.FC = () => {
   const selectedVault = vaults.find((v) => v.id === selectedVaultId);
 
   useEffect(() => {
+    // Never carry decrypted signing material or a prepared transaction across
+    // a vault selection change.
     setRevealedPrivateKey(null);
+    setDecryptedSecrets(null);
+    setShowPhrase(false);
+    setVaultSendReview(null);
   }, [selectedVaultId]);
 
   // Refresh stored vaults from local encrypted IndexedDB
@@ -190,8 +200,7 @@ export const VaultSecurityPanel: React.FC = () => {
       await refreshVaults();
       setSelectedVaultId(result.vaultRecord.id);
       setDecryptedSecrets({
-        mnemonic: result.mnemonicPhrase,
-        privateKey: result.vaultRecord.metadata.id
+        mnemonic: result.mnemonicPhrase
       });
       setShowPhrase(true);
     } catch (err: any) {
@@ -397,6 +406,95 @@ export const VaultSecurityPanel: React.FC = () => {
       setError(err.message || 'Transaction was rejected or failed.');
     } finally {
       setIsTransferring(false);
+    }
+  };
+
+
+  // Sign directly from the already-unlocked IndexedDB vault. The private key
+  // remains in this browser tab and is never posted to the application server.
+  const handleReviewVaultSend = () => {
+    try {
+      if (!decryptedSecrets || !selectedVault?.address) {
+        throw new Error('Unlock the selected vault before preparing a transfer.');
+      }
+      const recipient = ethers.getAddress(vaultSendRecipient.trim());
+      const amount = vaultSendAmount.trim();
+      if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) {
+        throw new Error('Enter a valid amount greater than zero.');
+      }
+      setVaultSendReview({ recipient, amount, asset: vaultSendAsset });
+      setError(null);
+      setSuccessMessage('Review the recipient, amount, and network below. Nothing has been signed or sent yet.');
+    } catch (err: any) {
+      setVaultSendReview(null);
+      setError(err?.message || 'Unable to prepare vault transfer.');
+    }
+  };
+
+  const handleConfirmVaultSend = async () => {
+    if (!vaultSendReview || !decryptedSecrets || !selectedVault?.address) return;
+    setIsVaultSendPending(true);
+    setError(null);
+    setSuccessMessage(null);
+    setTxHash(null);
+    try {
+      const rpc = new ethers.JsonRpcProvider('https://ethereum-rpc.publicnode.com');
+      const network = await rpc.getNetwork();
+      if (network.chainId !== 1n) throw new Error('Configured RPC is not Ethereum mainnet.');
+      const secretMaterial = decryptedSecrets.mnemonic?.trim() || decryptedSecrets.privateKey?.trim();
+      if (!secretMaterial) throw new Error('The unlocked vault contains no supported signing material.');
+      const derivationPath = selectedVault.derivationPath || STANDARD_HD_DERIVATION_PATH;
+      const signer = createDeterministicSigner(secretMaterial, derivationPath, rpc);
+      const signerAddress = ethers.getAddress(await signer.getAddress());
+      if (signerAddress.toLowerCase() !== selectedVault.address.toLowerCase()) {
+        throw new Error('The unlocked signer does not match the selected vault address. No transaction was sent.');
+      }
+
+      let tx: ethers.TransactionResponse;
+      if (vaultSendReview.asset === 'ETH') {
+        const value = ethers.parseEther(vaultSendReview.amount);
+        const fee = await rpc.getFeeData();
+        const gasPrice = fee.maxFeePerGas ?? fee.gasPrice ?? 0n;
+        const gasLimit = await rpc.estimateGas({ from: signerAddress, to: vaultSendReview.recipient, value });
+        const balance = await rpc.getBalance(signerAddress);
+        if (balance < value + gasLimit * gasPrice) {
+          throw new Error('Vault ETH balance is insufficient for the amount plus estimated network fee.');
+        }
+        tx = await signer.sendTransaction({ to: vaultSendReview.recipient, value, gasLimit });
+      } else {
+        const token = new ethers.Contract(
+          '0xA0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+          ['function decimals() view returns (uint8)', 'function balanceOf(address) view returns (uint256)', 'function transfer(address,uint256) returns (bool)'],
+          signer
+        );
+        const decimals = Number(await token.decimals());
+        const value = ethers.parseUnits(vaultSendReview.amount, decimals);
+        const tokenBalance = await token.balanceOf(signerAddress);
+        if (tokenBalance < value) throw new Error('Vault USDC balance is insufficient.');
+        const fee = await rpc.getFeeData();
+        const gasPrice = fee.maxFeePerGas ?? fee.gasPrice ?? 0n;
+        const gasLimit = await token.transfer.estimateGas(vaultSendReview.recipient, value);
+        const nativeBalance = await rpc.getBalance(signerAddress);
+        if (nativeBalance < gasLimit * gasPrice) {
+          throw new Error('Vault ETH balance is insufficient to pay the USDC transfer network fee.');
+        }
+        tx = await token.transfer(vaultSendReview.recipient, value, { gasLimit });
+      }
+
+      setTxHash(tx.hash);
+      setSuccessMessage(`Signed locally and broadcast ${vaultSendReview.amount} ${vaultSendReview.asset}. Waiting for one Ethereum confirmation…`);
+      const receipt = await tx.wait(1);
+      if (!receipt || receipt.status !== 1) {
+        throw new Error('The Ethereum network did not return a successful transaction receipt.');
+      }
+      setSuccessMessage(`Confirmed on Ethereum in block ${receipt.blockNumber}. Transaction: ${tx.hash}`);
+      setVaultSendReview(null);
+      setVaultSendAmount('');
+      await fetchLiveBalances(null, selectedVault.address);
+    } catch (err: any) {
+      setError(err?.shortMessage || err?.message || 'Vault transfer failed.');
+    } finally {
+      setIsVaultSendPending(false);
     }
   };
 
@@ -835,6 +933,78 @@ export const VaultSecurityPanel: React.FC = () => {
               </div>
             )}
           </div>
+        )}
+      </div>
+
+
+      {/* Local encrypted-vault signing: no private key or mnemonic leaves this device. */}
+      <div className="pt-6 border-t border-slate-800 space-y-4 bg-slate-950/50 p-5 rounded-xl border border-emerald-900/30">
+        <div>
+          <h3 className="text-sm font-semibold text-white">Send from Unlocked Vault</h3>
+          <p className="text-xs text-slate-400 mt-1">Ethereum mainnet only. Signing happens locally from the unlocked encrypted vault; the server never receives your key or recovery phrase.</p>
+        </div>
+        {!decryptedSecrets || !selectedVault?.address ? (
+          <p className="text-xs text-amber-200/80">Unlock a saved vault above to enable local signing.</p>
+        ) : (
+          <>
+            <p className="text-xs text-slate-400 font-mono">Source: {selectedVault.address}</p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <select
+                value={vaultSendAsset}
+                onChange={(e) => { setVaultSendAsset(e.target.value as 'ETH' | 'USDC'); setVaultSendReview(null); }}
+                className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+              >
+                <option value="ETH">ETH</option>
+                <option value="USDC">USDC (Ethereum)</option>
+              </select>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={vaultSendAmount}
+                onChange={(e) => { setVaultSendAmount(e.target.value); setVaultSendReview(null); }}
+                placeholder="Amount"
+                className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+              />
+              <input
+                type="text"
+                value={vaultSendRecipient}
+                onChange={(e) => { setVaultSendRecipient(e.target.value); setVaultSendReview(null); }}
+                placeholder="0x recipient address"
+                className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white"
+              />
+            </div>
+            {!vaultSendReview ? (
+              <button
+                onClick={handleReviewVaultSend}
+                disabled={isVaultSendPending || !vaultSendAmount || !vaultSendRecipient}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-xs font-medium rounded-lg"
+              >
+                Review transfer
+              </button>
+            ) : (
+              <div className="rounded-lg border border-amber-700/50 bg-amber-950/20 p-3 space-y-3">
+                <p className="text-xs text-amber-100">Confirm on Ethereum mainnet: send <strong>{vaultSendReview.amount} {vaultSendReview.asset}</strong> from <span className="font-mono">{selectedVault.address}</span> to <span className="font-mono break-all">{vaultSendReview.recipient}</span>. Network fees are additional.</p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    onClick={handleConfirmVaultSend}
+                    disabled={isVaultSendPending}
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-semibold rounded-lg"
+                  >
+                    {isVaultSendPending ? 'Signing / confirming…' : 'Confirm and sign transfer'}
+                  </button>
+                  <button
+                    onClick={() => setVaultSendReview(null)}
+                    disabled={isVaultSendPending}
+                    className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs rounded-lg"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+            {txHash && <p className="text-xs text-slate-400 break-all">Last transaction: {txHash}</p>}
+          </>
         )}
       </div>
 

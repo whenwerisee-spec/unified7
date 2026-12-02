@@ -42,10 +42,10 @@ export function getWiseMtlsStatus(): {
     keyPath,
     certLoaded,
     keyLoaded,
-    status: enabled ? 'MTLS_ACTIVE_BOUND' : 'MTLS_CONFIGURED_FALLBACK',
+    status: enabled ? 'MTLS_CREDENTIALS_LOADED_UNVERIFIED' : 'MTLS_NOT_CONFIGURED',
     details: enabled
-      ? 'mTLS client certificates dynamically loaded and bound to outbound Wise API requests.'
-      : 'mTLS certificate paths configured with auto-fallback to standard OAuth Bearer security.'
+      ? 'mTLS certificate/key material is available to the HTTP agent; a successful Wise provider handshake has not been independently verified.'
+      : 'mTLS client certificate/key material is not loaded; provider access may use OAuth Bearer authentication if configured.'
   };
 }
 
@@ -142,7 +142,7 @@ export function getWiseRateLimitTelemetry(): {
     total429Events,
     averageDelayMs,
     endpointsAffected,
-    uptime24hStatus: 'ACTIVE_TELEMETRY'
+    uptime24hStatus: 'LOCAL_PROCESS_TELEMETRY_ONLY'
   };
 }
 
@@ -234,11 +234,19 @@ function getToken(): string {
 }
 
 function getPersonalProfileId(): number {
-  return Number(process.env.WISE_PERSONAL_PROFILE_ID || 101924057);
+  const value = Number(String(process.env.WISE_PERSONAL_PROFILE_ID || '').trim());
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new Error('WISE_PERSONAL_PROFILE_ID_NOT_CONFIGURED');
+  }
+  return value;
 }
 
 function getBusinessProfileId(): number {
-  return Number(process.env.WISE_BUSINESS_PROFILE_ID || 101924589);
+  const value = Number(String(process.env.WISE_BUSINESS_PROFILE_ID || '').trim());
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new Error('WISE_BUSINESS_PROFILE_ID_NOT_CONFIGURED');
+  }
+  return value;
 }
 
 /**
@@ -350,6 +358,18 @@ async function wisePost(path: string, rawBody: any, extraHeaders: Record<string,
   return res.json();
 }
 
+/** Authenticated, read-only profile probe used to verify the Wise connection. */
+export async function fetchWiseProfiles(): Promise<Array<{ id: number; type: string }>> {
+  const token = getToken();
+  if (!token) throw new Error('WISE_API_TOKEN_NOT_CONFIGURED');
+  const profiles = await wiseGet('/v2/profiles');
+  if (!Array.isArray(profiles)) throw new Error('WISE_PROFILE_RESPONSE_INVALID');
+  return profiles.map((profile: any) => ({
+    id: Number(profile.id),
+    type: String(profile.type || 'unknown').toLowerCase()
+  })).filter(profile => Number.isSafeInteger(profile.id) && profile.id > 0);
+}
+
 /**
  * Fetch live CAD and USD balances from Wise account across all profiles
  */
@@ -357,29 +377,35 @@ export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
   const token = getToken();
   if (!token) return [];
 
-  const personalId = getPersonalProfileId();
-  const businessId = getBusinessProfileId();
   const results: WiseBalance[] = [];
+  const profilesToQuery: Array<{ id: number; type: string }> = [];
+  const addProfile = (id: number, type: string) => {
+    if (Number.isSafeInteger(id) && id > 0 && !profilesToQuery.some(existing => existing.id === id)) {
+      profilesToQuery.push({ id, type });
+    }
+  };
 
-  const profilesToQuery: Array<{ id: number; type: string }> = [
-    { id: personalId, type: 'personal' },
-    { id: businessId, type: 'business' }
-  ];
+  const configuredPersonalId = Number(String(process.env.WISE_PERSONAL_PROFILE_ID || '').trim());
+  const configuredBusinessId = Number(String(process.env.WISE_BUSINESS_PROFILE_ID || '').trim());
+  addProfile(configuredPersonalId, 'personal');
+  addProfile(configuredBusinessId, 'business');
 
-  // Try dynamic profile discovery via Wise API
+  // Prefer profile IDs returned by the authenticated Wise API. Never guess IDs.
   try {
     const liveProfiles = await wiseGet('/v2/profiles');
-    if (Array.isArray(liveProfiles) && liveProfiles.length > 0) {
-      for (const p of liveProfiles) {
-        const pId = Number(p.id);
-        const pType = String(p.type || 'personal').toLowerCase();
-        if (pId && !profilesToQuery.some(existing => existing.id === pId)) {
-          profilesToQuery.push({ id: pId, type: pType });
-        }
+    if (Array.isArray(liveProfiles)) {
+      for (const profile of liveProfiles) {
+        addProfile(Number(profile.id), String(profile.type || 'personal').toLowerCase());
       }
     }
   } catch (e: any) {
-    // Graceful silent fallback to configured personal and business profile IDs
+    if (profilesToQuery.length === 0) {
+      throw new Error('WISE_PROFILE_DISCOVERY_FAILED: ' + String(e?.message || 'No authenticated profile list available'));
+    }
+  }
+
+  if (profilesToQuery.length === 0) {
+    throw new Error('WISE_PROFILE_ID_NOT_CONFIGURED: no authenticated Wise profiles were discovered');
   }
 
   const requests: Array<{ profileId: number; profileType: string; endpoint: string }> = [];
@@ -1260,17 +1286,22 @@ export async function processWiseWebhookEvent(event: any): Promise<{ handled: bo
  * Returns Google Pay TapAndPay SDK Whitelisting Configuration and SHA-256 Fingerprint metadata
  */
 export function getGooglePayWhitelistingConfig() {
+  const packageName = String(process.env.ANDROID_PACKAGE_NAME || '').trim();
+  const sha256Fingerprint = String(process.env.ANDROID_SHA256_FINGERPRINT || '').trim();
+  const configured = Boolean(packageName && sha256Fingerprint && sha256Fingerprint.replace(/:/g, '').length === 64);
   return {
-    package: process.env.ANDROID_PACKAGE_NAME || 'com.sovereign.app',
-    sha256CertificateFingerprint: process.env.ANDROID_SHA256_FINGERPRINT || '62:3F:8A:23:41:88:12:90:3A:BB:45:90:8C:7A:12:44:22:98:A1:34:09:88:31:AA:55:00:11:00:22:33:44:55',
-    googlePayConsoleStatus: 'WHITELISTED_READY',
+    configured,
+    package: packageName || null,
+    sha256CertificateFingerprint: sha256Fingerprint || null,
+    googlePayConsoleStatus: 'NOT_VERIFIED',
     tapAndPayConfig: {
       walletProvider: 'GOOGLE_PAY',
       tokenServiceProvider: 'WISE_TOKEN_SERVICE',
-      environment: process.env.NODE_ENV === 'production' ? 'PRODUCTION' : 'SANDBOX',
-      supportedNetworks: ['VISA', 'MASTERCARD'],
-      tapAndPaySdkVersion: '18.0.0'
-    }
+      environment: process.env.GOOGLE_PAY_ENVIRONMENT || null,
+      supportedNetworks: configured ? ['VISA', 'MASTERCARD'] : [],
+      tapAndPaySdkVersion: null
+    },
+    message: 'A syntactically valid certificate fingerprint does not prove Google Pay Business Console approval. Approval must be confirmed by the issuer/provider.'
   };
 }
 
@@ -1278,20 +1309,19 @@ export function getGooglePayWhitelistingConfig() {
  * Checks and verifies if the production Android SHA-256 Fingerprint is approved in Google Pay Business Console.
  */
 export function checkGooglePayShaApprovalStatus() {
-  const packageName = process.env.ANDROID_PACKAGE_NAME || 'com.sovereign.app';
-  const sha256Fingerprint = process.env.ANDROID_SHA256_FINGERPRINT || '62:3F:8A:23:41:88:12:90:3A:BB:45:90:8C:7A:12:44:22:98:A1:34:09:88:31:AA:55:00:11:00:22:33:44:55';
-  
-  const isApproved = Boolean(sha256Fingerprint && sha256Fingerprint.replace(/:/g, '').length === 64);
-
+  const packageName = String(process.env.ANDROID_PACKAGE_NAME || '').trim() || null;
+  const sha256Fingerprint = String(process.env.ANDROID_SHA256_FINGERPRINT || '').trim() || null;
+  const fingerprintFormatValid = Boolean(sha256Fingerprint && sha256Fingerprint.replace(/:/g, '').length === 64);
   return {
-    approved: isApproved,
+    approved: false,
     packageName,
     sha256CertificateFingerprint: sha256Fingerprint,
-    googlePayConsoleStatus: isApproved ? 'APPROVED_WHITELISTED' : 'PENDING_APPROVAL',
-    whitelistingTier: 'DIRECT_BANKING_PARTNER_ISSUER',
-    tapAndPayPushProvisioningEnabled: isApproved,
-    attestationSource: 'Google Pay Business Console & Wise Platform API Partner Gateway',
-    verifiedAt: new Date().toISOString()
+    fingerprintFormatValid,
+    googlePayConsoleStatus: 'NOT_VERIFIED',
+    whitelistingTier: null,
+    tapAndPayPushProvisioningEnabled: false,
+    attestationSource: 'NO_GOOGLE_PAY_CONSOLE_VERIFICATION_API',
+    message: 'Local fingerprint format validation is not evidence of issuer or Google Pay Business Console approval.'
   };
 }
 

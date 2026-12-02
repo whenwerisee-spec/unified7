@@ -800,7 +800,7 @@ export default function BlockchainWalletComponent({
               <h2 className="text-lg font-bold text-white tracking-tight">On-Chain Web3 Self-Custody Wallet</h2>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-950/80 text-emerald-400 border border-emerald-800/60">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                Key Authority Active
+                {isBrowserWalletConnected ? 'External Wallet Connected' : clientPrivateKey ? 'Local Signer Configured' : 'Watch-Only Address'}
               </span>
             </div>
             <p className="text-xs text-slate-400">
@@ -1223,7 +1223,7 @@ export default function BlockchainWalletComponent({
                  <ShieldCheck className="h-5 w-5 text-emerald-400 shrink-0" />
                  <div>
                     <p className="text-[10px] text-white font-bold mb-0.5">Automated Risk Protection Active</p>
-                    <p className="text-[9px] text-slate-400">All transactions are scanned for known malicious contracts and drained-wallet patterns before broadcasting.</p>
+                    <p className="text-[9px] text-slate-400">This wallet checks the selected chain and signer before sending. It does not currently provide verified malicious-contract or drained-wallet screening. Verify the recipient and asset independently.</p>
                  </div>
               </div>
 
@@ -1384,9 +1384,9 @@ export default function BlockchainWalletComponent({
       {/* Footer / Status Bar */}
       <div className="p-3 px-5 bg-slate-950/80 border-t border-slate-800/60 flex items-center justify-between">
          <div className="flex items-center gap-2">
-            <span className={`w-1.5 h-1.5 rounded-full ${rpcError ? 'bg-rose-500 animate-pulse' : 'bg-emerald-500 animate-pulse'}`}></span>
+            <span className={`w-1.5 h-1.5 rounded-full ${rpcError ? 'bg-rose-500 animate-pulse' : blockNumber !== null ? 'bg-emerald-500' : 'bg-amber-400'}`}></span>
             <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">
-              {rpcError ? 'RPC Connection Failure' : `Connected: ${activeRpc.split('/')[2]}`}
+              {rpcError ? 'RPC Connection Failure' : blockNumber !== null ? `RPC verified • ${activeRpc.split('/')[2]}` : 'RPC not yet verified'}
             </span>
          </div>
          <div className="flex items-center gap-4">

@@ -1,32 +1,32 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">UNIFIED7 crowned U7 app icon</title>
+  <desc id="desc">A platinum U7 monogram beneath a sovereign-gold crown, framed by a global orbital arc on an obsidian navy field.</desc>
   <defs>
-    <linearGradient id="shieldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" style="stop-color:#0f172a;stop-opacity:1" />
-      <stop offset="100%" style="stop-color:#1e293b;stop-opacity:1" />
-    </linearGradient>
-    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" style="stop-color:#fbbf24;stop-opacity:1" />
-      <stop offset="100%" style="stop-color:#d97706;stop-opacity:1" />
-    </linearGradient>
+    <linearGradient id="night" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#14243A"/><stop offset=".55" stop-color="#081321"/><stop offset="1" stop-color="#03070D"/></linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2=".95" y2="1"><stop stop-color="#FFF0B8"/><stop offset=".28" stop-color="#F4D98B"/><stop offset=".62" stop-color="#D6AD55"/><stop offset="1" stop-color="#8C6021"/></linearGradient>
+    <linearGradient id="platinum" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#FFFFFF"/><stop offset=".42" stop-color="#DDE4EB"/><stop offset=".72" stop-color="#AAB6C4"/><stop offset="1" stop-color="#F7F9FC"/></linearGradient>
+    <radialGradient id="halo"><stop stop-color="#D6AD55" stop-opacity=".2"/><stop offset="1" stop-color="#D6AD55" stop-opacity="0"/></radialGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="7"/></filter>
+    <clipPath id="globe"><circle cx="256" cy="262" r="178"/></clipPath>
   </defs>
-  <!-- Background Shield Shape -->
-  <path d="M256,40 L440,100 L440,250 C440,360 360,460 256,480 C152,460 72,360 72,250 L72,100 L256,40 Z" fill="url(#shieldGrad)" stroke="#1e293b" stroke-width="4"/>
-
-  <!-- Outer Gold Border -->
-  <path d="M256,60 L410,115 L410,250 C410,345 340,435 256,455 C172,435 102,345 102,250 L102,115 L256,60 Z" fill="none" stroke="url(#goldGrad)" stroke-width="12" stroke-linecap="round"/>
-
-  <!-- Central Authority Symbol (Layers) -->
-  <rect x="200" y="160" width="112" height="12" rx="6" fill="#fbbf24"/>
-  <rect x="180" y="190" width="152" height="12" rx="6" fill="#f59e0b"/>
-  <rect x="160" y="220" width="192" height="12" rx="6" fill="#d97706"/>
-
-  <!-- Grounded Truth Diamond -->
-  <path d="M256,260 L300,320 L256,380 L212,320 Z" fill="#3b82f6" opacity="0.9">
-    <animate attributeName="opacity" values="0.7;1;0.7" dur="3s" repeatCount="indefinite" />
-  </path>
-
-  <!-- PQR Protection Ring -->
-  <circle cx="256" cy="320" r="80" fill="none" stroke="#3b82f6" stroke-width="1" stroke-dasharray="8,4" opacity="0.3">
-    <animateTransform attributeName="transform" type="rotate" from="0 256 320" to="360 256 320" dur="20s" repeatCount="indefinite" />
-  </circle>
+  <rect width="512" height="512" rx="112" fill="url(#night)"/>
+  <circle cx="256" cy="258" r="224" fill="url(#halo)"/>
+  <rect x="15" y="15" width="482" height="482" rx="101" fill="none" stroke="#6C4A1E" stroke-width="13"/>
+  <rect x="21" y="21" width="470" height="470" rx="95" fill="none" stroke="url(#gold)" stroke-width="5"/>
+  <g clip-path="url(#globe)" opacity=".36" fill="none" stroke="#4F78A5" stroke-width="1.5">
+    <circle cx="256" cy="262" r="178"/><ellipse cx="256" cy="262" rx="82" ry="178"/><ellipse cx="256" cy="262" rx="143" ry="178"/>
+    <path d="M78 262h356M96 194h320M96 330h320M126 133h260M126 391h260"/>
+  </g>
+  <circle cx="256" cy="262" r="178" fill="none" stroke="#D6AD55" stroke-opacity=".28" stroke-width="1.5"/>
+  <path d="M142 186 184 126 224 166 256 99 288 166 328 126 370 186 348 218H164Z" fill="#000" opacity=".48" filter="url(#shadow)"/>
+  <path d="M142 176 184 116 224 155 256 91 288 155 328 116 370 176 348 207H164Z" fill="url(#gold)" stroke="#8B5E20" stroke-width="4" stroke-linejoin="round"/>
+  <path d="m184 116 12 61h-39zM256 91l13 86h-26zM328 116l39 61h-51z" fill="#FFF2C7" opacity=".55"/>
+  <path d="M158 184h196" stroke="#FFF0B8" stroke-width="5" stroke-linecap="round"/>
+  <g fill="#FFF4CE" stroke="#A36F28" stroke-width="2"><circle cx="142" cy="174" r="8"/><circle cx="184" cy="115" r="8"/><circle cx="256" cy="91" r="9"/><circle cx="328" cy="115" r="8"/><circle cx="370" cy="174" r="8"/></g>
+  <text x="256" y="343" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="190" font-weight="bold" letter-spacing="-18" fill="#000" opacity=".55" transform="translate(0 8)">U7</text>
+  <text x="256" y="343" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="190" font-weight="bold" letter-spacing="-18" fill="url(#platinum)" stroke="#B88A3D" stroke-width="2.2" paint-order="stroke fill">U7</text>
+  <path d="M77 376c92 29 266 29 358-1" fill="none" stroke="url(#gold)" stroke-width="8" stroke-linecap="round"/>
+  <path d="M81 374c90 22 260 22 350-1" fill="none" stroke="#FFF0B8" stroke-opacity=".8" stroke-width="2" stroke-linecap="round"/>
+  <path d="M176 421h160" stroke="url(#gold)" stroke-width="3" stroke-linecap="round" opacity=".9"/>
+  <path d="m256 406 12 15-12 15-12-15z" fill="url(#gold)"/>
 </svg>

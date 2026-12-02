@@ -2635,14 +2635,15 @@ export default function App() {
 
   if (!isAuthenticated) {
     return (
-      <div className="min-h-screen bg-gray-50/50 text-gray-900 font-sans flex flex-col justify-between">
+      <div className="u7-auth-shell min-h-screen bg-gray-50/50 text-gray-900 font-sans flex flex-col justify-between">
         {/* Header containing placeholder and title */}
-        <header className="border-b border-gray-100 bg-white h-16 flex items-center px-6 shrink-0">
-          <div className="flex items-center space-x-2">
-            <svg className="w-8 h-8 text-[#0052FF]" viewBox="0 0 24 24" fill="currentColor">
-              <circle cx="12" cy="12" r="10" />
-            </svg>
-            <span className="text-xl font-bold text-[#0052FF] tracking-tight">coinbase</span>
+        <header className="u7-auth-header border-b border-gray-100 bg-white h-16 flex items-center px-6 shrink-0">
+          <div className="flex items-center gap-2.5">
+            <img src="/icon.svg" alt="" aria-hidden="true" className="h-9 w-9" />
+            <span className="flex flex-col leading-none">
+              <span className="text-xl font-extrabold tracking-[0.12em] text-white">UNIFIED<span className="text-[#D6AD55]">7</span></span>
+              <span className="mt-1 text-[9px] font-semibold tracking-[0.18em] text-[#D6AD55] uppercase">Sovereign Finance Hub</span>
+            </span>
           </div>
         </header>
 
@@ -2656,7 +2657,7 @@ export default function App() {
               setCitizenship(userData.region);
               setIsAuthenticated(true);
               setKycLevel(userData.kycLevel !== undefined ? userData.kycLevel : (userData.isNewUser ? 1 : 2));
-              showToast(`Welcome to Coinbase, ${userData.name}!`, 'success');
+              showToast(`Welcome to UNIFIED7, ${userData.name}!`, 'success');
             }}
             showToast={showToast}
             onTriggerEmail={(subject, sender, senderEmail, bodyHtml, actionType, actionPayload) => {
@@ -2745,7 +2746,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50/50 text-gray-900 font-sans flex flex-col">
+    <div className="u7-app-shell min-h-screen bg-gray-50/50 text-gray-900 font-sans flex flex-col">
       {/* Dynamic Toast Notifications */}
       {toast && (
         <div className="fixed bottom-6 right-6 z-50 transform transition-all duration-300 translate-y-0 scale-100 flex items-center space-x-2 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-2xl border border-white/5 max-w-sm">
@@ -2814,7 +2815,7 @@ export default function App() {
         {/* --- Tab 1: Dashboard (Assets overview) --- */}
           {currentTab === 'deployment-dashboard' && <DeploymentDashboard />}
           {currentTab === 'dashboard' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <div className="u7-dashboard grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             
             {/* Left wide content: Portfolio details & market tickers */}
             <div className="lg:col-span-8 space-y-8">
@@ -3255,6 +3256,7 @@ export default function App() {
 
         {/* --- Tab: Yield Optimization & Staking APY --- */}
         {currentTab === 'yield' && (
+          <div className="u7-themed-page u7-yield-page">
           <YieldOptimizationView
             coins={coins}
             holdings={holdings}
@@ -3274,11 +3276,12 @@ export default function App() {
               setCurrentTab('trade');
             }}
           />
+          </div>
         )}
 
         {/* --- Tab 2: Trade marketplace --- */}
         {currentTab === 'trade' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <div className="u7-themed-page u7-trade-page grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             
             {/* Wide Marketplace Table */}
             <div className="lg:col-span-8 space-y-6">
@@ -3447,7 +3450,7 @@ export default function App() {
 
         {/* --- Tab 3: Learning Rewards Hub --- */}
         {currentTab === 'learn' && (
-          <div className="max-w-4xl mx-auto">
+          <div className="u7-themed-page u7-learning-page max-w-4xl mx-auto">
             <ErrorBoundary name="EarnRewardsTab">
               <EarnRewards quizzes={quizzes} onCompleteQuiz={handleCompleteQuiz} />
             </ErrorBoundary>
@@ -3456,7 +3459,7 @@ export default function App() {
 
         {/* --- Tab: User Profile Hub (KYC, Security, Google Drive, Account Settings) --- */}
         {(currentTab === 'profile' || currentTab === 'onboarding') && (
-          <div className="max-w-6xl mx-auto">
+          <div className="u7-themed-page u7-profile-page max-w-6xl mx-auto">
             <ErrorBoundary name="UserProfileHubTab">
               <UserProfileHub
                 userEmail={userEmail}
@@ -3483,7 +3486,7 @@ export default function App() {
 
         {/* --- Tab 4: Debit Card POS Authorization --- */}
         {currentTab === 'card' && (
-          <div className="max-w-5xl mx-auto">
+          <div className="u7-themed-page u7-card-page max-w-5xl mx-auto">
             <ErrorBoundary name="DebitCardTab">
               <CoinbaseCard
                 holdings={holdings}
@@ -3496,7 +3499,7 @@ export default function App() {
 
         {/* --- Tab: Standalone Web3 On-Chain Wallet --- */}
         {currentTab === 'wallet' && (
-          <div className="max-w-7xl mx-auto space-y-6">
+          <div className="u7-themed-page u7-wallet-page max-w-7xl mx-auto space-y-6">
             <ErrorBoundary name="Web3WalletTab">
               <BlockchainWalletComponent
                 customAddress={marshallConfig.address}
@@ -3516,7 +3519,7 @@ export default function App() {
 
         {/* --- Tab: Address Hub --- */}
         {currentTab === 'address' && (
-          <div className="max-w-7xl mx-auto">
+          <div className="u7-themed-page u7-address-page max-w-7xl mx-auto">
             <ErrorBoundary name="AddressHubTab">
               <AddressHub
                 coins={coins}
@@ -3532,7 +3535,7 @@ export default function App() {
 
         {/* --- Tab: Bitcoin ATM Hub --- */}
         {currentTab === 'bitcoin-atm' && (
-          <div className="max-w-7xl mx-auto">
+          <div className="u7-themed-page u7-atm-page max-w-7xl mx-auto">
             <ErrorBoundary name="BitcoinAtmHubTab">
               <BitcoinAtmHub
                 btcBalance={PUBLISHED_BTC_BALANCE}
@@ -3558,7 +3561,7 @@ export default function App() {
 
         {/* --- Tab: Developer Hub --- */}
         {currentTab === 'api' && (
-          <div className="max-w-7xl mx-auto">
+          <div className="u7-themed-page u7-api-page max-w-7xl mx-auto">
             <ErrorBoundary name="DeveloperHubTab">
               <DeveloperHub
                 coins={coins}
@@ -3573,7 +3576,7 @@ export default function App() {
 
         {/* --- Tab: Copilot AI Agent & GitHub Full In-App Control --- */}
         {currentTab === 'copilot' && (
-          <div className="max-w-7xl mx-auto">
+          <div className="u7-themed-page u7-copilot-page max-w-7xl mx-auto">
             <ErrorBoundary name="CopilotHubTab">
               <CopilotHub
                 coins={coins}
@@ -3592,7 +3595,7 @@ export default function App() {
 
         {/* --- Tab: Integrations Hub (GitHub, Google Cloud, Copilot, Webhooks & Custom APIs) --- */}
         {currentTab === 'integrations' && (
-          <div className="max-w-7xl mx-auto">
+          <div className="u7-themed-page u7-integrations-page max-w-7xl mx-auto">
             <ErrorBoundary name="IntegrationsHubTab">
               <IntegrationsHub
                 coins={coins}
@@ -3611,7 +3614,7 @@ export default function App() {
 
         {/* --- Tab 5: Transaction History list --- */}
         {currentTab === 'history' && (
-          <div className="space-y-4 max-w-4xl mx-auto">
+          <div className="u7-themed-page u7-history-page space-y-4 max-w-4xl mx-auto">
             {/* Local-First IndexedDB Offline Sync Status */}
             <OfflineSyncStatusBar 
               showToast={showToast}
@@ -4034,7 +4037,7 @@ export default function App() {
 
         {/* --- Tab 6: Stripe Synchronization Hub --- */}
         {currentTab === 'stripe' && (
-          <div className="max-w-4xl mx-auto space-y-8">
+          <div className="u7-themed-page u7-stripe-page max-w-4xl mx-auto space-y-8">
             {!isStripeConfigured && (
               <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 flex items-start space-x-3.5 shadow-xs">
                 <ShieldAlert className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
@@ -4448,7 +4451,7 @@ export default function App() {
 
         {/* --- Tab 8: Sovereign Intelligence & Vault Security Hub --- */}
         {(currentTab === 'sovereign' || currentTab === 'vault' || currentTab === 'proof') && (
-          <div className="max-w-7xl mx-auto space-y-8">
+          <div className="u7-themed-page u7-security-page max-w-7xl mx-auto space-y-8">
             <ErrorBoundary name="VaultSecurityPanel">
               <VaultSecurityPanel />
             </ErrorBoundary>
@@ -4508,7 +4511,7 @@ export default function App() {
 
         {/* --- Tab: Dedicated Direct Interac Hub (Bank Withdrawals) --- */}
         {currentTab === 'interac-hub' && (
-          <div className="max-w-7xl mx-auto py-6">
+          <div className="u7-themed-page u7-banking-page max-w-7xl mx-auto py-6">
              <ErrorBoundary name="InteracHubTab">
                 <InteracSovereignHub
                 triggerNotification={triggerNotification}
@@ -4520,6 +4523,7 @@ export default function App() {
 
       {/* --- Google Pay & Pass Hub --- */}
         {currentTab === 'google-pay' && (
+          <div className="u7-themed-page u7-payments-page">
           <GooglePayAndPassHub
             userName={userName || ''}
             userEmail={userEmail || ''}
@@ -4529,10 +4533,12 @@ export default function App() {
             onRefreshBalance={() => fetchStripeBalance(true)}
             showToast={showToast}
           />
+          </div>
         )}
 
         {/* --- Wise Card Dedicated Hub --- */}
         {currentTab === 'wise-card' && (
+          <div className="u7-themed-page u7-wise-page">
           <WiseCardDashboard
             userName={userName || ''}
             userEmail={userEmail || ''}
@@ -4540,17 +4546,21 @@ export default function App() {
             showToast={showToast}
             unifiedAssetSnapshot={unifiedAssetSnapshot}
           />
+          </div>
         )}
 
         {/* --- Google Drive Live Production Folder --- */}
         {currentTab === 'drive' && (
+          <div className="u7-themed-page u7-drive-page">
           <GoogleDriveFolderHub
             folderId="1ABPIEmoPH_OWpSjHYu1DzjPRPlk3i8QM"
           />
+          </div>
         )}
 
         {/* --- Secrets Manager & Enclave --- */}
         {currentTab === 'secrets-manager' && (
+          <div className="u7-themed-page u7-secrets-page">
           <SecretsManagerView
             config={INITIAL_DEAL_CONFIG}
             onCopy={(txt, title) => {
@@ -4560,42 +4570,52 @@ export default function App() {
             onShowToast={(type, title, msg) => showToast(`${title}: ${msg || ''}`, type)}
             onNavigateToTab={setCurrentTab}
           />
+          </div>
         )}
 
         {/* --- XCC: Read-only Cross-Chain Control Center --- */}
         {currentTab === 'xcc' && (
+          <div className="u7-themed-page u7-crosschain-page">
           <ErrorBoundary name="CrossChainControlCenter">
             <CrossChainControlCenter />
           </ErrorBoundary>
+          </div>
         )}
 
         {/* --- Master Categories Sitemap & Directory --- */}
         {currentTab === 'categories' && (
+          <div className="u7-themed-page u7-categories-page">
           <CategoriesDirectory
             onNavigateToTab={(tab) => setCurrentTab(tab)}
             showToast={showToast}
           />
+          </div>
         )}
 
         {/* --- Master PDF Documents & Certifications Vault --- */}
         {currentTab === 'documents' && (
+          <div className="u7-themed-page u7-documents-page">
           <DocumentsView
             showToast={showToast}
             onNavigateToTab={setCurrentTab}
           />
+          </div>
         )}
 
         {/* --- Serverless Email Dispatch Hub --- */}
         {currentTab === 'email-hub' && (
+          <div className="u7-themed-page u7-email-page">
           <ServerlessEmailHub
             userEmail={userEmail || 'mlaframboisemm@gmail.com'}
             userName={userName || 'Marcel Laframboise'}
             showToast={showToast}
           />
+          </div>
         )}
 
         {/* --- M&A Deal Room & Due Diligence VDR --- */}
         {currentTab === 'deal-room' && (
+          <div className="u7-themed-page u7-deal-room-page">
           <DiligenceVdrView
             config={INITIAL_DEAL_CONFIG}
             onCopy={(txt, title) => {
@@ -4605,10 +4625,12 @@ export default function App() {
             onShowToast={(type, title, msg) => showToast(`${title}: ${msg || ''}`, type)}
             onNavigateToTab={setCurrentTab}
           />
+          </div>
         )}
 
         {/* --- M&A Buyer Acquisition Pipeline --- */}
         {currentTab === 'buyer-pipeline' && (
+          <div className="u7-themed-page u7-buyer-pipeline-page">
           <BuyerPipelineView
             config={INITIAL_DEAL_CONFIG}
             onCopy={(txt, title) => {
@@ -4618,10 +4640,12 @@ export default function App() {
             onShowToast={(type, title, msg) => showToast(`${title}: ${msg || ''}`, type)}
             onNavigateToTab={setCurrentTab}
           />
+          </div>
         )}
 
         {/* --- Pro Forma Financial Model & Yield Forecasts --- */}
         {currentTab === 'financial-model' && (
+          <div className="u7-themed-page u7-financial-model-page">
           <FinancialModelView
             config={INITIAL_DEAL_CONFIG}
             onCopy={(txt, title) => {
@@ -4631,10 +4655,12 @@ export default function App() {
             onShowToast={(type, title, msg) => showToast(`${title}: ${msg || ''}`, type)}
             onNavigateToTab={setCurrentTab}
           />
+          </div>
         )}
 
         {/* --- Term Sheet & LOI Deal Generator --- */}
         {currentTab === 'term-sheet' && (
+          <div className="u7-themed-page u7-term-sheet-page">
           <TermSheetLoiView
             config={INITIAL_DEAL_CONFIG}
             onCopy={(txt, title) => {
@@ -4644,6 +4670,7 @@ export default function App() {
             onShowToast={(type, title, msg) => showToast(`${title}: ${msg || ''}`, type)}
             onNavigateToTab={setCurrentTab}
           />
+          </div>
         )}
 
         {/* --- Tab 7: Profile and Wealth Hub --- */}

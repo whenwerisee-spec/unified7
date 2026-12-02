@@ -78,3 +78,75 @@ button, a {
   -webkit-tap-highlight-color: transparent;
 }
 
+
+/* UNIFIED7 master brand layer — visual only; no financial or storage behavior changes. */
+:root{--u7-obsidian:#080D14;--u7-midnight:#101B2A;--u7-gold:#D6AD55;--u7-platinum:#E8EDF3;--u7-muted:#9BA8B8}
+.u7-header{color:var(--u7-platinum);background:linear-gradient(105deg,#080D14 0%,#101B2A 58%,#0B1420 100%);border-color:rgba(214,173,85,.28)}
+.u7-header #unified7-brand-home{gap:.55rem;border-radius:.75rem;padding:.2rem .35rem}
+.u7-header #unified7-brand-home:focus-visible{outline:2px solid var(--u7-gold);outline-offset:3px}
+.u7-header-inner{min-height:4rem}
+
+/* UNIFIED7 application surfaces: dashboard, authentication and mobile navigation. */
+.u7-app-shell{background:#080D14;color:#E8EDF3}
+.u7-app-shell>main{background:transparent}
+.u7-dashboard .bg-white{background:linear-gradient(145deg,#142235 0%,#0E1928 100%)!important;border-color:rgba(214,173,85,.22)!important;color:#E8EDF3}
+.u7-dashboard .text-gray-900{color:#F2F5F8!important}
+.u7-dashboard .text-gray-800,.u7-dashboard .text-gray-700{color:#D5DEE8!important}
+.u7-dashboard .text-gray-600,.u7-dashboard .text-gray-500{color:#A7B4C4!important}
+.u7-dashboard .text-gray-400{color:#8797AA!important}
+.u7-dashboard .border-gray-100,.u7-dashboard .border-gray-200{border-color:rgba(214,173,85,.18)!important}
+.u7-dashboard .bg-gray-50,.u7-dashboard .bg-gray-50\/50,.u7-dashboard .bg-slate-50{background:rgba(255,255,255,.045)!important}
+.u7-dashboard .bg-gray-100{background:rgba(255,255,255,.08)!important}
+.u7-dashboard [class~="hover:bg-gray-50"]:hover{background:rgba(255,255,255,.07)!important}
+.u7-dashboard [class~="text-[#0052FF]"]{color:#D6AD55!important}
+.u7-dashboard [class~="bg-[#0052FF]"]{background:#A77B32!important}
+.u7-dashboard .shadow-xs{box-shadow:0 16px 40px rgba(0,0,0,.2)!important}
+
+.u7-auth-shell{background:#080D14!important;color:#E8EDF3!important}
+.u7-auth-header{background:linear-gradient(105deg,#080D14,#101B2A)!important;border-color:rgba(214,173,85,.25)!important}
+.u7-auth-shell main{color:#E8EDF3}
+
+/* Shared UNIFIED7 asset and ledger panels. */
+.u7-inventory-panel,.u7-account-panel{background:linear-gradient(145deg,#142235 0%,#0E1928 100%)!important;border-color:rgba(214,173,85,.24)!important;color:#E8EDF3}
+.u7-inventory-panel .text-slate-900,.u7-account-panel .text-gray-900{color:#F2F5F8!important}
+.u7-inventory-panel .text-slate-800,.u7-account-panel .text-gray-700{color:#D5DEE8!important}
+.u7-inventory-panel .text-slate-700,.u7-account-panel .text-gray-600{color:#BBC7D5!important}
+.u7-inventory-panel .text-slate-600,.u7-account-panel .text-gray-500{color:#A7B4C4!important}
+.u7-inventory-panel .text-slate-500,.u7-account-panel .text-gray-400{color:#8797AA!important}
+.u7-inventory-panel .bg-slate-50,.u7-inventory-panel .bg-slate-100,.u7-account-panel .bg-gray-50{background:rgba(255,255,255,.055)!important}
+.u7-inventory-panel .border-slate-200,.u7-account-panel .border-gray-100{border-color:rgba(214,173,85,.18)!important}
+.u7-inventory-panel .divide-slate-100>*+*,.u7-account-panel .border-gray-50{border-color:rgba(214,173,85,.14)!important}
+.u7-account-panel [class~="hover:bg-gray-50/50"]:hover{background:rgba(255,255,255,.06)!important}
+
+/* UNIFIED7 page-level theme wrappers: trading, banking and transaction history. */
+.u7-themed-page .bg-white{background:linear-gradient(145deg,#142235 0%,#0E1928 100%)!important;border-color:rgba(214,173,85,.22)!important;color:#E8EDF3}
+.u7-themed-page .text-gray-900,.u7-themed-page .text-slate-900{color:#F2F5F8!important}
+.u7-themed-page .text-gray-800,.u7-themed-page .text-gray-700,.u7-themed-page .text-slate-800,.u7-themed-page .text-slate-700{color:#D5DEE8!important}
+.u7-themed-page .text-gray-600,.u7-themed-page .text-gray-500,.u7-themed-page .text-slate-600{color:#A7B4C4!important}
+.u7-themed-page .text-gray-400,.u7-themed-page .text-slate-500{color:#8797AA!important}
+.u7-themed-page .border-gray-100,.u7-themed-page .border-gray-200,.u7-themed-page .border-slate-200{border-color:rgba(214,173,85,.18)!important}
+.u7-themed-page .bg-gray-50,.u7-themed-page .bg-gray-50\/50,.u7-themed-page .bg-slate-50{background:rgba(255,255,255,.045)!important}
+.u7-themed-page .bg-gray-100,.u7-themed-page .bg-slate-100{background:rgba(255,255,255,.08)!important}
+.u7-themed-page [class~="text-[#0052FF]"]{color:#D6AD55!important}
+.u7-themed-page [class~="bg-[#0052FF]"]{background:#A77B32!important}
+.u7-themed-page .shadow-xs{box-shadow:0 16px 40px rgba(0,0,0,.2)!important}
+
+/* UNIFIED7 form controls: maintain legibility on the dark sovereign surfaces. */
+.u7-themed-page input:not([type="checkbox"]):not([type="radio"]),
+.u7-themed-page select,
+.u7-themed-page textarea{
+  background-color:#0B1522!important;
+  color:#F2F5F8!important;
+  border-color:rgba(214,173,85,.28)!important;
+  color-scheme:dark;
+}
+.u7-themed-page input::placeholder,
+.u7-themed-page textarea::placeholder{color:#8797AA!important;opacity:1}
+.u7-themed-page input:focus,
+.u7-themed-page select:focus,
+.u7-themed-page textarea:focus{
+  outline-color:#D6AD55!important;
+  border-color:#D6AD55!important;
+  box-shadow:0 0 0 2px rgba(214,173,85,.16)!important;
+}
+.u7-themed-page option{background:#0E1928;color:#F2F5F8}

@@ -16,7 +16,7 @@ export const WalletDashboard: React.FC = () => {
   return (
     <div className="space-y-6 text-white max-w-7xl mx-auto">
       {/* Dynamic Status Dashboard Header */}
-      <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 bg-slate-900 border border-slate-800 p-5 sm:p-6 rounded-xl shadow-xl">
+      <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 bg-slate-900 border border-[#D6AD55]/25 p-5 sm:p-6 rounded-xl shadow-xl">
         <div>
           <h2 className="text-xl font-bold tracking-tight">On-Chain Portfolio Summary</h2>
           <p className="text-xs text-slate-400 mt-1">Single Source of Truth Store Context Pipeline</p>

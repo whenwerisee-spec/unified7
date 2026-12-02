@@ -35,7 +35,7 @@ export const AccountChart: React.FC<AccountChartProps> = React.memo(({ accounts 
   };
 
   return (
-    <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm flex flex-col h-full" id="account-chart-container">
+    <div className="u7-account-panel bg-white border border-gray-100 rounded-2xl p-6 shadow-sm flex flex-col h-full" id="account-chart-container">
       <div className="mb-4">
         <span className="text-[10px] uppercase font-mono tracking-wider text-gray-400 bg-gray-50 px-2.5 py-1 rounded-full border border-gray-100">
           Double-Entry Accounts

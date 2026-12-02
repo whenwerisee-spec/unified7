@@ -8,7 +8,7 @@ export default function UnifiedAssetInventoryPanel({ snapshot, compact = false }
   const onChain = observations.filter((item: any) => item?.source === 'ONCHAIN_RPC');
   const networks = Array.isArray(snapshot?.networks) ? snapshot.networks : [];
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3" aria-label="Unified asset inventory">
+    <section className="u7-inventory-panel rounded-2xl border border-slate-200 bg-white p-4 space-y-3" aria-label="Unified asset inventory">
       <div className="flex items-center justify-between gap-3"><div><h3 className="text-sm font-bold text-slate-900">Unified asset inventory</h3><p className="text-[11px] text-slate-500">Read-only observations · ledger and chain records remain separate</p></div><span className="text-[10px] rounded-full px-2 py-1 bg-slate-100 text-slate-700">{snapshot?.success ? 'SYNC RESPONSE' : 'AWAITING SYNC'}</span></div>
       {snapshot?.success ? (
         <>

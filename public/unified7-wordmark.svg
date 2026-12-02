@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" role="img" aria-labelledby="title desc">
+  <title id="title">UNIFIED7 master wordmark</title>
+  <desc id="desc">Crowned platinum U7 emblem with sovereign-gold details and the UNIFIED7 name on an obsidian navy field.</desc>
+  <defs>
+    <linearGradient id="navy" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#14243A"/><stop offset="1" stop-color="#050A12"/></linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#FFF0B8"/><stop offset=".35" stop-color="#F4D98B"/><stop offset=".7" stop-color="#D6AD55"/><stop offset="1" stop-color="#8C6021"/></linearGradient>
+    <linearGradient id="platinum" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#FFFFFF"/><stop offset=".5" stop-color="#DDE4EB"/><stop offset="1" stop-color="#AAB6C4"/></linearGradient>
+  </defs>
+  <rect width="1200" height="320" rx="28" fill="url(#navy)"/>
+  <rect x="5" y="5" width="1190" height="310" rx="24" fill="none" stroke="url(#gold)" stroke-width="3"/>
+  <g transform="translate(30 22)">
+    <rect x="0" y="0" width="276" height="276" rx="48" fill="url(#navy)" stroke="url(#gold)" stroke-width="5"/>
+    <path d="M62 91 88 52 116 78 138 35 160 78 188 52 214 91 199 112H77Z" fill="url(#gold)" stroke="#8C6021" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M74 99h128" stroke="#FFF0B8" stroke-width="3.5" stroke-linecap="round"/>
+    <g fill="#FFF4CE" stroke="#A36F28" stroke-width="1.5"><circle cx="62" cy="90" r="5"/><circle cx="88" cy="51" r="5"/><circle cx="138" cy="34" r="6"/><circle cx="188" cy="51" r="5"/><circle cx="214" cy="90" r="5"/></g>
+    <text x="138" y="218" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="132" font-weight="bold" letter-spacing="-13" fill="url(#platinum)" stroke="#B88A3D" stroke-width="1.6" paint-order="stroke fill">U7</text>
+    <path d="M34 232c56 20 152 20 208 0" fill="none" stroke="url(#gold)" stroke-width="5" stroke-linecap="round"/>
+  </g>
+  <text x="350" y="176" font-family="Georgia, 'Times New Roman', serif" font-size="108" letter-spacing="5" fill="url(#platinum)">UNIFIED7</text>
+  <path d="M355 207h730" stroke="url(#gold)" stroke-width="3" stroke-linecap="round"/>
+  <text x="358" y="253" font-family="Arial, Helvetica, sans-serif" font-size="25" letter-spacing="8" fill="#E4BD69">YOUR WEALTH. YOUR CONTROL. OUR TECHNOLOGY.</text>
+</svg>

@@ -33,7 +33,7 @@ export const LiveMarketPortfolioTable: React.FC = () => {
   const assetList = Object.values(balances);
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 sm:p-6 text-slate-100 shadow-2xl space-y-6">
+    <div className="bg-[#0E1928] border border-[#D6AD55]/25 rounded-xl p-5 sm:p-6 text-slate-100 shadow-2xl space-y-6">
       {/* Header & Global Aggregator Card */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-5">
         <div>

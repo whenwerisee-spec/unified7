@@ -151,6 +151,7 @@ export default function Header({
     { id: 'card', label: 'Coinbase Card', icon: CreditCard, desc: 'Physical debit card' },
     { id: 'history', label: 'Transactions', icon: Clock, desc: 'Audit log & transaction history' },
     { id: 'address', label: 'Address Hub', icon: Wallet, desc: 'Deposit & vault addresses' },
+    { id: 'wallet-creation', label: 'Wallet Creation & Recovery', badge: 'BIP-39', icon: Key, desc: 'Create and recover supported network wallets' },
     { id: 'api', label: 'Developer Hub', icon: Layers, desc: 'CDP API keys & Webhooks' },
     { id: 'secrets-manager', label: 'Secrets & Enclave', badge: 'HSM', icon: Key, desc: 'Hardware Partition Keys & API Enclave' },
     { id: 'email-hub', label: 'Serverless Email Hub', badge: 'Relay', icon: Mail, desc: 'Serverless Email Dispatch & Logs' },

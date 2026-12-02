@@ -258,9 +258,8 @@ customRouter.get('/api/withdraw/callback', (req, res) => {
   const { state, code } = req.query;
 
   if (!code) {
-    const fallbackCode = `FALLBACK_AUTH_${crypto.randomUUID()}`;
-    const warning = 'MISSING_CODE_FALLBACK';
-    const redirectUrl = `https://www.pay.sovereigns.ca?code=${fallbackCode}&state=${state || ''}&warning=${warning}`;
+    const warning = 'BANK_AUTHORIZATION_CODE_MISSING';
+    const redirectUrl = `https://www.pay.sovereigns.ca?state=${encodeURIComponent(String(state || ''))}&warning=${warning}`;
     return res.redirect(302, redirectUrl);
   }
 

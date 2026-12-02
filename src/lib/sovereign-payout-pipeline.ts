@@ -216,6 +216,20 @@ export async function executeSovereignPayoutPipeline(params: {
   const { symbol, amount, targetCurrency = 'CAD', splitWise = true, wiseAmount } = params;
   const steps: Record<string, any> = {};
 
+  // Fail closed: this legacy pipeline can create market sells and independent
+  // Stripe/Wise payouts. It has no verified exchange-fill-to-funding bridge,
+  // recipient binding, or end-to-end settlement proof. Do not execute it.
+  void symbol;
+  void amount;
+  return {
+    success: false,
+    steps: {
+      execution: 'BLOCKED_UNVERIFIED_FUNDING_AND_DESTINATION',
+      liveMoneyMovement: false
+    },
+    error: 'Live payout execution is disabled until exchange fills, funding provenance, and each provider-confirmed destination are reconciled.'
+  };
+
   console.log(`[PIPELINE] Starting sovereign payout: SELL ${amount} ${symbol} → ${targetCurrency}`);
 
   // ── STEP 1: Sell on Coinbase Advanced Trade ───────────────────────────────

@@ -61,6 +61,8 @@ export const StripeDirectGatewayPanel: React.FC = () => {
     e.preventDefault();
     clearError();
     setSuccessMessage(null);
+    // Intentionally fail closed: no verified bank destination or settlement adapter is connected.
+    return;
     const amtCad = parseFloat(payoutAmountCad);
     if (isNaN(amtCad) || amtCad <= 0) return;
     const amtUsd = amtCad / DEFAULT_USD_CAD_RATE;
@@ -111,10 +113,10 @@ Status: ${r.status}`;
                 <h3 className="text-lg font-bold text-white">Stripe Direct Gateway</h3>
                 <span className="text-[10px] bg-emerald-500/20 text-emerald-300 font-mono px-2.5 py-0.5 rounded-full border border-emerald-500/30 flex items-center gap-1 font-semibold">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                  Direct Clearing Active
+                  Provider connection unverified
                 </span>
               </div>
-              <p className="text-xs text-slate-400">Automated interbank fiat clearing ledgers, real-time balances & instant bank payouts</p>
+              <p className="text-xs text-slate-400">Provider balances and bank settlement are shown only after authenticated confirmation</p>
             </div>
           </div>
 
@@ -171,7 +173,7 @@ Status: ${r.status}`;
               <span className="text-xs font-normal text-slate-400 ml-1.5">USD</span>
             </div>
             <div className="text-[11px] text-indigo-400/80 font-medium">
-              Instant Interbank RTP & Express ACH
+              Provider capability not verified
             </div>
           </div>
         </div>
@@ -231,10 +233,10 @@ Status: ${r.status}`;
           <div className="bg-slate-950/70 border border-slate-800/90 rounded-xl p-5 space-y-4">
             <div className="flex items-center space-x-2 text-white font-bold text-sm">
               <ArrowUpRight className="w-4 h-4 text-[#635BFF]" />
-              <span>Instant Bank Clearing Payout</span>
+              <span>Bank payout (currently disabled)</span>
             </div>
             <p className="text-xs text-slate-400">
-              Directly dispatch fiat balances to your linked TD Canada Trust bank account with instant settlement.
+              No verified bank payout destination is connected. Payout execution is disabled until provider and recipient verification is complete.
             </p>
             <form onSubmit={handleTriggerPayout} className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -268,10 +270,10 @@ Status: ${r.status}`;
               </div>
               <button
                 type="submit"
-                disabled={isProcessing || !payoutAmountCad || parseFloat(payoutAmountCad) <= 0}
+                disabled
                 className="w-full py-2.5 bg-[#635BFF] hover:bg-[#5349e0] disabled:opacity-50 text-white font-bold rounded-xl text-xs transition flex items-center justify-center space-x-2 shadow-lg shadow-[#635BFF]/25 cursor-pointer"
               >
-                {isProcessing ? <span>Dispatching Interbank Clearing...</span> : <span>Execute Direct Bank Payout</span>}
+                <span>Unavailable — verification required</span>
               </button>
             </form>
           </div>

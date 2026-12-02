@@ -45,7 +45,7 @@ export interface StripePayoutReceipt {
   clearingMethod: string;
   auditHash: string;
   timestamp: string;
-  status: 'QUEUED_FOR_INTERBANK_SETTLEMENT' | 'SETTLED' | 'PROCESSING';
+  status: 'PROCESSING' | 'SETTLED';
 }
 
 export function useStripeDirectGateway() {
@@ -175,46 +175,62 @@ export function useStripeDirectGateway() {
     setIsProcessing(true);
     setError(null);
 
-    const generatedPayoutId = `po_live_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-    const auditHash = `0x${Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}`;
-
     try {
       const res = await fetch('/api/stripe/payout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           amount: params.amountCad,
-          amountUsd: params.amountUsd,
-          currency: 'cad',
-          destination: params.bankName || 'TD Canada Trust (Chequing ***8821)'
+          currency: 'cad'
         })
       });
 
       const data = await res.json().catch(() => ({}));
-      
+      if (!res.ok) {
+        throw new Error(data.error || 'Stripe payout request was rejected.');
+      }
+
+      // Never manufacture a Stripe payout ID, audit hash, bank destination,
+      // or settlement state from a local UI response.
+      const providerPayoutId = String(data.payoutId || data.id || '').trim();
+      const providerStatus = String(data.payoutStatus || data.status || '').trim().toLowerCase();
+      const providerCurrency = String(data.currency || '').trim().toLowerCase();
+      const providerAmount = Number(data.amountCents ?? data.amount);
+      const amountMatches = Number.isFinite(providerAmount)
+        && Math.abs(providerAmount - Math.round(params.amountCad * 100)) <= 0;
+      if (
+        data.providerConfirmed !== true
+        || !/^po_[A-Za-z0-9]+$/.test(providerPayoutId)
+        || !['pending', 'in_transit', 'paid'].includes(providerStatus)
+        || providerCurrency !== 'cad'
+        || !amountMatches
+      ) {
+        throw new Error('No verified Stripe payout confirmation was returned. No local payout receipt or ledger entry was created.');
+      }
+
       const receipt: StripePayoutReceipt = {
-        payoutId: data.payoutId || data.id || generatedPayoutId,
+        payoutId: providerPayoutId,
         amountUsd: params.amountUsd,
         amountCad: params.amountCad,
-        bankName: params.bankName || 'TD Canada Trust (CAD Commercial)',
-        accountMask: params.accountMask || 'Acct ***8821',
-        beneficiary: params.accountHolder || 'Marcel Laframboise',
-        clearingMethod: params.clearingMethod || 'Stripe ACH Express (Same-Day Clearing)',
-        auditHash: data.auditHash || auditHash,
-        timestamp: new Date().toUTCString(),
-        status: 'QUEUED_FOR_INTERBANK_SETTLEMENT'
+        bankName: String(data.destinationName || 'Stripe destination not independently identified'),
+        accountMask: String(data.accountMask || 'Not verified'),
+        beneficiary: String(data.beneficiary || 'Not verified'),
+        clearingMethod: 'Stripe provider payout API',
+        auditHash: String(data.auditHash || ''),
+        timestamp: new Date().toISOString(),
+        status: providerStatus === 'paid' ? 'SETTLED' : 'PROCESSING'
       };
 
       setLastReceipt(receipt);
 
-      // Record to internal clearing ledger
+      // Stripe's "paid" status is not proof the beneficiary bank credited funds.
       const newEntry: StripeClearingLedgerEntry = {
         id: receipt.payoutId,
         type: 'payout',
         amountUsd: params.amountUsd,
         amountCad: params.amountCad,
-        currency: 'USD',
-        status: 'cleared',
+        currency: 'CAD',
+        status: providerStatus === 'paid' ? 'settling' : 'pending',
         clearingMethod: receipt.clearingMethod,
         payoutId: receipt.payoutId,
         auditHash: receipt.auditHash,

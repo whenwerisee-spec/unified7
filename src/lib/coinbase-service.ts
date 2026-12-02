@@ -225,6 +225,16 @@ export async function coinbaseRequest<T = any>(options: CoinbaseRequestOptions):
     };
   }
 
+  // This client targets Advanced Trade v3, which uses CDP ES256 key-pair JWTs.
+  // Do not send legacy HMAC credentials as HS256 JWTs to the v3 API.
+  if (creds.keyType !== 'cdp_ec') {
+    return {
+      ok: false,
+      status: 401,
+      error: 'Coinbase Advanced Trade v3 requires a valid CDP EC private key. Legacy HMAC credentials are not accepted by this client.'
+    };
+  }
+
   const jwt = generateCoinbaseJWT(creds.apiKeyId, creds.privateKeyPem, path, method, host);
   const url = `https://${host}${path}`;
 

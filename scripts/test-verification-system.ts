@@ -21,6 +21,8 @@ import {
   formatReportAsMarkdown 
 } from '../src/lib/truth-based-reporter.js';
 
+import './test-interac-webhook-fail-closed.js';
+
 dotenv.config();
 
 console.log('🧪 Starting External Verification Validation Suite...\n');

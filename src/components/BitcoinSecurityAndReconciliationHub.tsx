@@ -276,45 +276,16 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
     }
   };
 
-  // P2P Withdrawal Handler
+  // P2P Withdrawal Handler — fail closed until a server-authorized signer/broadcast
+  // workflow is integrated. A browser timeout or random ID is never transaction evidence.
   const handleExecuteWithdrawal = () => {
-    setWithdrawError(null);
     setWithdrawSuccess(null);
-
-    if (!withdrawAddress.trim()) {
-      setWithdrawError('Please enter a destination Bitcoin address.');
-      return;
-    }
-
-    const isBech32 = /^bc1[a-z0-9]{20,90}$/i.test(withdrawAddress.trim());
-    const isLegacy = /^[13][a-km-zA-HJ-NP-Z1-9]{25,34}$/.test(withdrawAddress.trim());
-
-    if (!isBech32 && !isLegacy) {
-      setWithdrawError('Invalid Bitcoin address format. Please provide a valid Bech32 (bc1...) or Base58 address.');
-      return;
-    }
-
-    const amountNum = parseFloat(withdrawAmount);
-    if (isNaN(amountNum) || amountNum <= 0) {
-      setWithdrawError('Please specify a positive Bitcoin amount.');
-      return;
-    }
-
-    if (amountNum > hotBtc) {
-      setWithdrawError(`Requested amount (${amountNum} BTC) exceeds available Hot Liquidity Tier (${hotBtc.toFixed(2)} BTC). Authorize a Cold Vault rebalance first.`);
-      return;
-    }
-
-    setIsBuildingTx(true);
-    setTimeout(() => {
-      setIsBuildingTx(false);
-      const satFee = feeSpeed === 'low' ? 12 : feeSpeed === 'med' ? 25 : 42;
-      const randomId = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID().replace(/-/g, '') : Math.random().toString(36).substring(2);
-      const txHash = `7f3a9e8b${randomId.substring(0, 16)}`;
-      setWithdrawSuccess(`PSBT Transaction constructed and signed! Fee: ${satFee} sat/vB. Broadcast Hash: ${txHash}`);
-      setWithdrawAddress('');
-      setWithdrawAmount('');
-    }, 1500);
+    setWithdrawError(
+      'Bitcoin withdrawals are temporarily disabled in this panel. No transaction was signed or broadcast. ' +
+      'Execution must go through the authenticated server-side transaction service with policy approval, ' +
+      'durable UTXO reservation, replay protection, and a verified network broadcast response.'
+    );
+    setIsBuildingTx(false);
   };
 
   // Export Tax Report CSV

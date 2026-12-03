@@ -20,7 +20,10 @@ import { readEncryptedUnifiedAssetSnapshot } from '../src/lib/unified-asset-snap
 import { fetchWiseLiveBalances } from '../src/lib/wise-live-integration.js';
 
 const customRouter = express.Router();
-const JWT_SECRET = String(process.env.JWT_SECRET || '').trim();
+// Secret Manager bootstrap may populate this after this module is imported.
+function getJwtSecret(): string {
+  return String(process.env.JWT_SECRET || '').trim();
+}
 
 export { activeSessions, authenticateSession } from './auth-session.js';
 import { activeSessions, authenticateSession } from './auth-session.js';
@@ -125,7 +128,8 @@ customRouter.post('/api/auth/login', (req, res) => {
       }
     }
 
-    if (JWT_SECRET.length < 32) {
+    const jwtSecret = getJwtSecret();
+    if (jwtSecret.length < 32) {
       return res.status(503).json({ error: 'AUTH_CONFIG_UNAVAILABLE', message: 'A configured production JWT secret is required.' });
     }
 
@@ -139,7 +143,7 @@ customRouter.post('/api/auth/login', (req, res) => {
 
     const token = signSessionToken(
       { sub: user.id, email: user.email, sid, mfa: hasPassedMfa, name: user.name },
-      JWT_SECRET,
+      jwtSecret,
       900
     );
 
@@ -169,7 +173,7 @@ customRouter.post('/api/auth/logout', (req: any, res) => {
     const token = cookies['cb_session'];
     if (token) {
       try {
-        const claims = verifySessionToken(token, JWT_SECRET);
+        const claims = verifySessionToken(token, getJwtSecret());
         if (claims && claims.sid) {
           activeSessions.delete(claims.sid);
         }

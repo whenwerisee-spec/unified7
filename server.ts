@@ -1199,7 +1199,18 @@ function requireStrongSecret(name: string, minLength = 32): string {
     }
   }
 
-  // Self-bootstrapping secure enclave fallback secret generation for zero-crash production startup
+  // A JWT signing key must be durable and provisioned out-of-band. A deterministic
+  // source-derived fallback is publicly predictable and must never sign production sessions.
+  if (name === 'JWT_SECRET') {
+    logSystemEvent('ERROR', {
+      message: 'JWT_SECRET is not configured; authentication remains disabled until a durable production secret is provisioned.',
+      name,
+      environment: process.env.NODE_ENV || 'production'
+    });
+    return '';
+  }
+
+  // Self-bootstrapping fallback retained only for non-authentication enclave keys.
   const seed = process.env.SOVEREIGN_DEV_SECRET_SEED || 'sovereign-production-master-secret-seed-#ML2026';
   const generated = crypto
     .createHash('sha512')

@@ -1,0 +1,9 @@
+name = "unified7-asset-snapshots"
+main = "cloudflare/asset-snapshot-worker.ts"
+compatibility_date = "2026-12-02"
+workers_dev = true
+
+[[d1_databases]]
+binding = "UNIFIED7_ASSETS_DB"
+database_name = "unified7-assets"
+database_id = "9ea1afaf-af2d-4b69-b505-8dfbd048a77d"

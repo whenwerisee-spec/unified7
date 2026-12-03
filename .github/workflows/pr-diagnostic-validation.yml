@@ -1,0 +1,57 @@
+name: PR Diagnostic Validation Logs
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostic-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Capture validation output
+        shell: bash
+        run: |
+          set +e
+          LOG="$RUNNER_TEMP/unified7-validation.log"
+          FAILED=0
+          run_check() {
+            echo "" | tee -a "$LOG"
+            echo "===== RUNNING: $* =====" | tee -a "$LOG"
+            "$@" >>"$LOG" 2>&1
+            STATUS=$?
+            echo "===== EXIT CODE: $STATUS =====" | tee -a "$LOG"
+            if [ "$STATUS" -ne 0 ]; then FAILED=1; fi
+          }
+          run_check node --version
+          run_check npm --version
+          run_check npm ci
+          if [ -d node_modules ]; then
+            run_check npm run lint
+            run_check npm test
+            run_check npm run build
+            run_check npm run test:withdrawal:tangerine-redirect
+          else
+            echo "npm ci failed; project checks skipped because dependencies are unavailable." >>"$LOG"
+            FAILED=1
+          fi
+          cat "$LOG"
+          cp "$LOG" validation.log
+          exit "$FAILED"
+      - name: Upload diagnostic log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unified7-pr-validation-log
+          path: validation.log
+          if-no-files-found: warn
+          retention-days: 7

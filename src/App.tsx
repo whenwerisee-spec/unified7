@@ -2429,27 +2429,19 @@ export default function App() {
     note: string
   ): Promise<boolean> => {
     if (assetSymbol === 'USD' || assetSymbol === 'CAD') {
-      if (liveCashBalance < amount) {
-        showToast(`Insufficient cash balance for QR payment of $${amount.toFixed(2)} ${assetSymbol}`, 'error');
+      if (!Number.isFinite(amount) || amount <= 0 || !recipient.trim()) {
+        showToast('Enter a valid cash amount and recipient.', 'error');
         return false;
       }
-      setUsdBalance((prev) => Math.max(0, prev - amount));
-      if (isStripeConfigured) {
-        setStripeAvailable((prev) => Math.max(0, prev - amount));
+      if (liveCashBalance < amount) {
+        showToast(`Insufficient cash balance for QR payment of ${amount.toFixed(2)} ${assetSymbol}`, 'error');
+        return false;
       }
-      const newTx: Transaction = {
-        id: `tx-qr-${Date.now()}`,
-        type: 'SEND',
-        assetSymbol: assetSymbol,
-        amount: amount,
-        fiatAmount: amount,
-        timestamp: Date.now(),
-        status: 'completed',
-        details: `QR Payment to ${recipient} (${note})`
-      };
-      recordNewTransaction(newTx);
-      showToast(`QR Cash Payment of $${amount.toFixed(2)} ${assetSymbol} sent to ${recipient}!`, 'success');
-      return true;
+      // No authenticated merchant/acquirer settlement adapter is connected to
+      // this QR path. Never debit a displayed balance or mark a cash payment
+      // complete without an independent provider authorization/settlement.
+      showToast('QR cash payments are unavailable until a live payment provider confirms authorization. No balance was changed and no payment was sent.', 'error');
+      return false;
     } else {
       const assetPrice = coins.find((coin) => coin.symbol === assetSymbol)?.price || 0;
       return await handleExecuteSendReceive('SEND', assetSymbol, amount, amount * assetPrice, recipient);

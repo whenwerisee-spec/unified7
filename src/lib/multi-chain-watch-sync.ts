@@ -17,7 +17,7 @@ export interface EvmWatchTarget {
   address: string;
   label: string;
   network: string;
-  addressEvidence: 'IMPORTED_REGISTRY_UNVERIFIED' | 'AUTHENTICATED_USER_WALLET_RECORD' | 'USER_WALLET_AND_IMPORTED_REGISTRY';
+  addressEvidence: 'IMPORTED_REGISTRY_UNVERIFIED' | 'AUTHENTICATED_USER_WALLET_RECORD' | 'USER_WALLET_AND_IMPORTED_REGISTRY' | 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED';
 }
 
 export interface EvmWatchToken {
@@ -165,19 +165,21 @@ function formatUnits(raw: bigint, decimals: number): string {
  * Scans all supported imported watch addresses. RPC URLs are deployment secrets/config,
  * never bundled into client code. Missing or failed RPCs remain explicit and never imply 0.
  */
-export function buildEvmWatchTargetsFromUserWallets(wallets: Array<{ id?: string; publicAddressEthereum?: string; public_address_ethereum?: string }>): Record<EvmChainId, EvmWatchTarget[]> {
+export function buildEvmWatchTargetsFromUserWallets(wallets: Array<{ id?: string; publicAddressEthereum?: string; public_address_ethereum?: string; assetSymbol?: string; asset_symbol?: string }>): Record<EvmChainId, EvmWatchTarget[]> {
   const unique = new Map<string, EvmWatchTarget>();
   for (const wallet of wallets) {
     const address = String(wallet?.publicAddressEthereum || wallet?.public_address_ethereum || '').trim();
     if (!isAddress(address)) continue;
     const addressId = String(wallet.id || '').trim();
     if (!addressId) continue;
+    const isPublicWatchAddress = addressId.startsWith('watch-')
+      || String(wallet.assetSymbol || wallet.asset_symbol || '').toUpperCase().startsWith('WATCH_');
     unique.set(address.toLowerCase(), {
       addressId,
       address,
-      label: 'Authenticated user wallet record',
+      label: isPublicWatchAddress ? 'User-submitted public watch address' : 'Authenticated user wallet record',
       network: 'EVM address; chain-specific balance queried separately',
-      addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD',
+      addressEvidence: isPublicWatchAddress ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' : 'AUTHENTICATED_USER_WALLET_RECORD',
     });
   }
   const result = {} as Record<EvmChainId, EvmWatchTarget[]>;
@@ -204,11 +206,15 @@ export function mergeEvmWatchTargets(
       if (!previous) {
         byAddress.set(key, { ...target });
       } else if (previous.addressEvidence !== target.addressEvidence) {
+        const hasUnverifiedUserWatch = previous.addressEvidence === 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED'
+          || target.addressEvidence === 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED';
         byAddress.set(key, {
           ...previous,
           addressId: target.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD' ? target.addressId : previous.addressId,
           label: [previous.label, target.label].join(' + '),
-          addressEvidence: 'USER_WALLET_AND_IMPORTED_REGISTRY'
+          addressEvidence: hasUnverifiedUserWatch
+            ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED'
+            : 'USER_WALLET_AND_IMPORTED_REGISTRY'
         });
       }
     }

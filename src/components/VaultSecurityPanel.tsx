@@ -84,6 +84,7 @@ export const VaultSecurityPanel: React.FC = () => {
   const [vaultSendAsset, setVaultSendAsset] = useState<'ETH' | 'USDC'>('ETH');
   const [vaultSendReview, setVaultSendReview] = useState<{ recipient: string; amount: string; asset: 'ETH' | 'USDC' } | null>(null);
   const [isVaultSendPending, setIsVaultSendPending] = useState<boolean>(false);
+  const [isRegisteringWatchAddress, setIsRegisteringWatchAddress] = useState<boolean>(false);
 
   // Wormhole Cross-Chain Bridging State
   const [sourceChain, setSourceChain] = useState<string>('ethereum');
@@ -467,12 +468,18 @@ export const VaultSecurityPanel: React.FC = () => {
           ['function decimals() view returns (uint8)', 'function balanceOf(address) view returns (uint256)', 'function transfer(address,uint256) returns (bool)'],
           signer
         );
+        const tokenAddress = '0xA0b86991c6218b36c1d19d4a2e9eb0ce3606eb48';
+        if (!(await rpc.getCode(tokenAddress)).length || (await rpc.getCode(tokenAddress)) === '0x') {
+          throw new Error('The canonical USDC contract is not present on the selected network.');
+        }
         const decimals = Number(await token.decimals());
+        if (decimals !== 6) throw new Error('Unexpected USDC contract decimals; refusing to submit.');
         const value = ethers.parseUnits(vaultSendReview.amount, decimals);
         const tokenBalance = await token.balanceOf(signerAddress);
         if (tokenBalance < value) throw new Error('Vault USDC balance is insufficient.');
         const fee = await rpc.getFeeData();
-        const gasPrice = fee.maxFeePerGas ?? fee.gasPrice ?? 0n;
+        const gasPrice = fee.maxFeePerGas ?? fee.gasPrice;
+        if (!gasPrice || gasPrice <= 0n) throw new Error('Ethereum fee data is unavailable; refusing to estimate an unsafe fee.');
         const gasLimit = await token.transfer.estimateGas(vaultSendReview.recipient, value);
         const nativeBalance = await rpc.getBalance(signerAddress);
         if (nativeBalance < gasLimit * gasPrice) {
@@ -487,6 +494,19 @@ export const VaultSecurityPanel: React.FC = () => {
       if (!receipt || receipt.status !== 1) {
         throw new Error('The Ethereum network did not return a successful transaction receipt.');
       }
+      if (vaultSendReview.asset === 'USDC') {
+        const transferInterface = new ethers.Interface(['event Transfer(address indexed from, address indexed to, uint256 value)']);
+        const transferEvent = receipt.logs
+          .filter((log) => log.address.toLowerCase() === '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48')
+          .map((log) => { try { return transferInterface.parseLog(log); } catch { return null; } })
+          .find((event) => event
+            && String(event.args.from).toLowerCase() === signerAddress.toLowerCase()
+            && String(event.args.to).toLowerCase() === vaultSendReview.recipient.toLowerCase()
+            && event.args.value === ethers.parseUnits(vaultSendReview.amount, 6));
+        if (!transferEvent) {
+          throw new Error('Transaction mined, but the expected USDC Transfer event was not found. Check the transaction hash before retrying.');
+        }
+      }
       setSuccessMessage(`Confirmed on Ethereum in block ${receipt.blockNumber}. Transaction: ${tx.hash}`);
       setVaultSendReview(null);
       setVaultSendAmount('');
@@ -495,6 +515,36 @@ export const VaultSecurityPanel: React.FC = () => {
       setError(err?.shortMessage || err?.message || 'Vault transfer failed.');
     } finally {
       setIsVaultSendPending(false);
+    }
+  };
+
+  // Register only the public address, after an explicit user action.
+  // No private key, mnemonic, passphrase, or signing material is transmitted.
+  const handleRegisterWatchAddress = async () => {
+    if (!selectedVault?.address || !/^0x[a-fA-F0-9]{40}$/.test(selectedVault.address)) {
+      setError('The selected vault does not contain a valid Ethereum public address.');
+      return;
+    }
+    setIsRegisteringWatchAddress(true);
+    setError(null);
+    try {
+      const response = await fetch('/api/assets/wallet-addresses', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ addresses: [{ chain: 'ethereum', address: ethers.getAddress(selectedVault.address) }] })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data.success !== true) {
+        throw new Error(data.message || data.error || 'Public address registration failed.');
+      }
+      setSuccessMessage(data.added > 0
+        ? 'Public Ethereum address registered for read-only on-chain balance scanning. No funds or private keys were transmitted.'
+        : 'This public Ethereum address is already registered for read-only scanning. No funds or private keys were transmitted.');
+    } catch (err: any) {
+      setError(err?.message || 'Unable to register public address.');
+    } finally {
+      setIsRegisteringWatchAddress(false);
     }
   };
 
@@ -948,6 +998,13 @@ export const VaultSecurityPanel: React.FC = () => {
         ) : (
           <>
             <p className="text-xs text-slate-400 font-mono">Source: {selectedVault.address}</p>
+            <button
+              onClick={handleRegisterWatchAddress}
+              disabled={isRegisteringWatchAddress || !/^0x[a-fA-F0-9]{40}$/.test(selectedVault.address)}
+              className="px-3 py-2 border border-sky-700/60 bg-sky-950/30 hover:bg-sky-900/40 disabled:opacity-40 text-sky-100 text-xs rounded-lg"
+            >
+              {isRegisteringWatchAddress ? 'Registering public address…' : 'Register public address for read-only asset scanning'}
+            </button>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <select
                 value={vaultSendAsset}

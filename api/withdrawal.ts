@@ -1241,8 +1241,14 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
 withdrawalRouter.get('/ledger/balance', (_req, res) => {
   try {
     const wallets = db.execute('SELECT * FROM wallets') as any[];
-    const balances = wallets.reduce((acc: Record<string, number>, wallet: any) => {
-      const symbol = String(wallet.assetSymbol || 'UNKNOWN');
+    // Public watch targets share the legacy wallet store but are not ledger assets.
+    // Keep them out of financial balances and the financial wallet count.
+    const financialWallets = wallets.filter((wallet: any) =>
+      !String(wallet.assetSymbol || wallet.asset_symbol || '').toUpperCase().startsWith('WATCH_')
+    );
+    const watchAddressCount = wallets.length - financialWallets.length;
+    const balances = financialWallets.reduce((acc: Record<string, number>, wallet: any) => {
+      const symbol = String(wallet.assetSymbol || wallet.asset_symbol || 'UNKNOWN');
       const amount = Number(wallet.balance || 0);
       acc[symbol] = (acc[symbol] || 0) + amount;
       return acc;
@@ -1252,7 +1258,8 @@ withdrawalRouter.get('/ledger/balance', (_req, res) => {
       success: true,
       source: 'ledger',
       balances,
-      walletCount: wallets.length
+      walletCount: financialWallets.length,
+      watchAddressCount
     });
   } catch (err: any) {
     return res.status(500).json({

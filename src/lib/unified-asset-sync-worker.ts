@@ -49,6 +49,13 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
       }
     }
     const byUser = new Map<string, Array<Record<string, any>>>();
+    // Seed the per-user snapshot map from authenticated account records first.
+    // Accounts with no wallet rows still receive an empty, correctly scoped
+    // snapshot; a later public-address registration can populate it safely.
+    for (const user of users) {
+      const userId = String(user.id || '').trim();
+      if (userId) byUser.set(userId, []);
+    }
     for (const wallet of wallets) {
       const userId = String(wallet.userId || wallet.user_id || '');
       if (!userId) continue;

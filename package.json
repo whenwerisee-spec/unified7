@@ -23,6 +23,8 @@
     "test:bootstrap-security": "tsx scripts/test-bootstrap-security.ts",
     "test:auth-api-security": "tsx scripts/test-auth-api-security.ts",
     "test:transaction-security": "tsx scripts/test-transaction-security.ts",
+    "test:ledger-core-invariants": "tsx scripts/test-ledger-core-invariants.ts",
+    "test:backup-ledger": "tsx scripts/test-backup-ledger.ts",
     "test:wise-live": "tsx test-wise-live.ts",
     "test:wise-outbound-e2e": "tsx test-wise-outbound-e2e.ts",
     "test:yield-routing": "vitest run server/yield-routing.test.ts",

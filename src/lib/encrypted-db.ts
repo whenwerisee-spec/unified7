@@ -55,9 +55,45 @@ export class EncryptedStorage {
    */
   public static writeEncryptedFile(filePath: string, data: string, masterKey: string): void {
     const encryptedData = this.encrypt(data, masterKey);
-    const tempPath = `${filePath}.enc.tmp`;
-    fs.writeFileSync(tempPath, encryptedData, 'utf8');
-    fs.renameSync(tempPath, filePath);
+    const directory = path.dirname(filePath);
+    const tempPath = `${filePath}.enc.${process.pid}.${crypto.randomUUID()}.tmp`;
+    let fd: number | null = null;
+
+    try {
+      // Ledger and vault files contain authentication and financial data.
+      // Create the replacement with owner-only permissions and flush its bytes
+      // before the atomic rename makes it authoritative.
+      fd = fs.openSync(tempPath, 'wx', 0o600);
+      fs.writeFileSync(fd, encryptedData, 'utf8');
+      fs.fsyncSync(fd);
+      fs.closeSync(fd);
+      fd = null;
+
+      fs.renameSync(tempPath, filePath);
+
+      // Directory fsync is not supported by every filesystem/runtime. The
+      // file itself is already flushed; attempt the directory sync where available.
+      try {
+        const directoryFd = fs.openSync(directory, 'r');
+        try {
+          fs.fsyncSync(directoryFd);
+        } finally {
+          fs.closeSync(directoryFd);
+        }
+      } catch {
+        // Best-effort directory-entry durability only.
+      }
+    } catch (error) {
+      if (fd !== null) {
+        try { fs.closeSync(fd); } catch { /* ignore close failure */ }
+      }
+      try {
+        if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+      } catch {
+        // Preserve the original persistence error.
+      }
+      throw error;
+    }
   }
 
   /**

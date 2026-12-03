@@ -1,0 +1,51 @@
+name: Core ledger safety
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/db/ledger.ts"
+      - "src/lib/encrypted-db.ts"
+      - "scripts/backup-ledger.ts"
+      - "scripts/test-ledger-core-invariants.ts"
+      - "scripts/test-backup-ledger.ts"
+      - "package.json"
+      - ".github/workflows/core-ledger-safety.yml"
+  push:
+    branches:
+      - "agent/core/**"
+    paths:
+      - "src/db/ledger.ts"
+      - "src/lib/encrypted-db.ts"
+      - "scripts/backup-ledger.ts"
+      - "scripts/test-ledger-core-invariants.ts"
+      - "scripts/test-backup-ledger.ts"
+      - "package.json"
+      - ".github/workflows/core-ledger-safety.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core-ledger-safety:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Type-check
+        run: npm run lint
+      - name: Ledger transaction and identity invariants
+        run: npm run test:ledger-core-invariants
+      - name: Backup copy verification
+        run: npm run test:backup-ledger
+      - name: Production build
+        run: npm run build

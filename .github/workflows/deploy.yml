@@ -1,38 +1,46 @@
-name: Production Deployment Pipeline
+name: Production Validation Pipeline
 
+# Render already auto-deploys from main. This workflow is validation only;
+# keeping a second deploy-hook path here could trigger duplicate deployments.
 on:
+  pull_request:
+    branches:
+      - main
   push:
     branches:
       - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-validation-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  test-and-deploy:
+  validate:
+    name: Typecheck, security tests, and production build
     runs-on: ubuntu-latest
-
+    timeout-minutes: 30
     steps:
-      - name: Checkout Source Code
+      - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Setup Node.js Environment
+      - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: 'npm'
+          node-version: '22'
+          cache: npm
 
-      - name: Install Project Dependencies
-        run: npm ci
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts
 
-      - name: Run Code Linter & Integrity Checks
+      - name: TypeScript validation
         run: npm run lint
 
-      - name: Compile Wise Dashboard Applet
-        run: npm run compile_applet
-
-      - name: Execute Cryptographic & Ledger Test Suite
+      - name: Security and verification suites
         run: npm test
 
-      # If all previous steps PASS, trigger Render to pull the fresh image
-      - name: Trigger Render Zero-Downtime Live Deploy
-        run: |
-          echo "🚀 Initiating production deployment for srv-dandh86gekts738k9tpg..."
-          curl --fail --show-error --silent --max-time 30 -X POST "https://api.render.com/deploy/srv-dandh86gekts738k9tpg?key=${{ secrets.RENDER_DEPLOY_HOOK_KEY }}"
+      - name: Production build
+        run: npm run build

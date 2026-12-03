@@ -46,12 +46,13 @@
     "test:withdrawal:tangerine-fallback-finalize": "tsx scripts/test-tangerine-fallback-finalize-e2e.ts",
     "test:wise-e2e-local": "tsx scripts/test-wise-e2e-local.ts",
     "verify:prod-env": "node scripts/verify-production-env.mjs",
-    "test": "npm run test:verification && npm run test:auth-security && npm run test:bootstrap-security && npm run test:auth-api-security && npm run test:transaction-security",
+    "test": "npm run test:verification && npm run test:auth-security && npm run test:bootstrap-security && npm run test:auth-api-security && npm run test:transaction-security && npm run test:worker-control-plane",
     "test:bitcoin-utxo-audit": "tsx scripts/test-bitcoin-utxo-audit.ts",
     "test:multi-chain-watch-sync": "tsx scripts/test-multi-chain-watch-sync.ts",
     "test:unified-asset-registry": "tsx scripts/test-unified-asset-registry.ts",
     "assets:sync": "tsx scripts/sync-unified-assets.ts",
-    "test:asset-observations": "npm run test:bitcoin-utxo-audit && npm run test:multi-chain-watch-sync && npm run test:unified-asset-registry && tsx scripts/test-solana-wallet-scan.ts && tsx scripts/test-unified-asset-snapshot-store.ts"
+    "test:asset-observations": "npm run test:bitcoin-utxo-audit && npm run test:multi-chain-watch-sync && npm run test:unified-asset-registry && tsx scripts/test-solana-wallet-scan.ts && tsx scripts/test-unified-asset-snapshot-store.ts",
+    "test:worker-control-plane": "vitest run src/lib/unified7-worker-coordinator.test.ts src/lib/sqlite-worker-queue.test.ts"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.0",

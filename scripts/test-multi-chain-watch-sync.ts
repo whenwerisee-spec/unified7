@@ -45,6 +45,34 @@ for (const chainRows of Object.values(userTargets)) {
 }
 assert.equal(userTargets[10][0].addressEvidence, 'AUTHENTICATED_USER_WALLET_RECORD');
 
+const watchOnlyTargets = buildEvmWatchTargetsFromUserWallets([
+  {
+    id: 'legacy-watch-record',
+    publicAddressEthereum: targets[1][0].address,
+    assetSymbol: 'WATCH_ETHEREUM_ABC123',
+  },
+]);
+assert.equal(watchOnlyTargets[1][0].addressEvidence, 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED');
+assert.equal(watchOnlyTargets[1][0].label, 'User-submitted public watch address');
+
+const mergedWatchOnlyTargets = mergeEvmWatchTargets(targets, watchOnlyTargets);
+const mergedWatchOnlyTarget = mergedWatchOnlyTargets[1].find((row) => row.address.toLowerCase() === targets[1][0].address.toLowerCase());
+assert.equal(mergedWatchOnlyTarget?.addressEvidence, 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED',
+  'An imported-registry duplicate must never upgrade a user-submitted watch address to authenticated ownership evidence.');
+assert.equal(mergedWatchOnlyTarget?.addressId, 'legacy-watch-record',
+  'Deduplication must retain the user watch-record ID and its unverified provenance.');
+
+const duplicateWalletRows = [
+  { id: 'wallet-regular-row', publicAddressEthereum: targets[1][0].address, assetSymbol: 'ETH' },
+  { id: 'legacy-watch-record', publicAddressEthereum: targets[1][0].address, assetSymbol: 'WATCH_ETHEREUM_ABC123' },
+];
+for (const rows of [duplicateWalletRows, [...duplicateWalletRows].reverse()]) {
+  const duplicateTargets = buildEvmWatchTargetsFromUserWallets(rows);
+  assert.equal(duplicateTargets[1][0].addressEvidence, 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED',
+    'A duplicate authenticated wallet row must not upgrade a WATCH_ row, regardless of database row order.');
+  assert.equal(duplicateTargets[1][0].addressId, 'legacy-watch-record');
+}
+
 const mergedTargets = mergeEvmWatchTargets(targets, userTargets);
 assert.equal(mergedTargets[1].length, 3, 'Same address in imported and user registries is deduplicated.');
 assert.equal(mergedTargets[1][0].addressEvidence, 'USER_WALLET_AND_IMPORTED_REGISTRY');

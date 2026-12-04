@@ -66,10 +66,7 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
     if (!Array.isArray(ledgerWallets)) {
       return res.status(503).json({ success: false, error: 'USER_WALLET_INVENTORY_UNAVAILABLE', message: 'Wallet records are unavailable; no inventory was asserted.' });
     }
-    const userWalletTargets = buildEvmWatchTargetsFromUserWallets(ledgerWallets.map((wallet: any) => ({
-      id: String(wallet.id || ''),
-      publicAddressEthereum: String(wallet.publicAddressEthereum || wallet.public_address_ethereum || '')
-    })));
+    const userWalletTargets = buildEvmWatchTargetsFromUserWallets(ledgerWallets);
     const importedOwnerUserId = String(process.env.UNIFIED_ASSET_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
     const importedOwnerEmail = String(process.env.UNIFIED_ASSET_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
     const allowImportedRegistry = Boolean(

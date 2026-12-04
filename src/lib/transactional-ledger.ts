@@ -52,11 +52,8 @@ export class TransactionalLedgerEngine {
       
       let fileBuffer: Buffer | null = null;
       if (fs.existsSync(dbPath)) {
-        try {
-          fileBuffer = fs.readFileSync(dbPath);
-        } catch (e) {
-          console.warn('[TransactionalLedgerEngine] Warning reading sqlite file, recreating in memory:', e);
-        }
+        // Read failures are fatal: preserve existing ledger and refuse empty fallback.
+        fileBuffer = fs.readFileSync(dbPath);
       }
 
       const initSchema = (db: Database) => {
@@ -90,22 +87,21 @@ export class TransactionalLedgerEngine {
       };
 
       if (fileBuffer && fileBuffer.length > 0) {
-        try {
-          const candidateDb = new SQL.Database(fileBuffer);
-          candidateDb.exec('PRAGMA integrity_check;');
-          initSchema(candidateDb);
-          this.db = candidateDb;
-        } catch (e: any) {
-          console.warn('[TransactionalLedgerEngine] Corrupted or malformed SQLite disk image detected. Re-initializing fresh database:', e?.message || e);
-          try {
-            if (fs.existsSync(dbPath)) {
-              fs.renameSync(dbPath, `${dbPath}.corrupt.${Date.now()}`);
-            }
-          } catch (_) {}
-          this.db = new SQL.Database();
-          initSchema(this.db);
+        // Fail closed: never silently replace a financial ledger with an empty DB.
+        const candidateDb = new SQL.Database(fileBuffer);
+        const integrity = candidateDb.exec('PRAGMA integrity_check;');
+        const integrityResult = integrity?.[0]?.values?.[0]?.[0];
+        if (integrityResult !== 'ok') {
+          candidateDb.close();
+          throw new Error(`[TransactionalLedgerEngine] SQLITE_INTEGRITY_CHECK_FAILED: ${String(integrityResult ?? 'no result')}. Existing ledger preserved at ${dbPath}; recovery required.`);
         }
+        initSchema(candidateDb);
+        this.db = candidateDb;
+      } else if (fs.existsSync(dbPath)) {
+        // A zero-byte existing file is not a new database; do not overwrite it.
+        throw new Error(`[TransactionalLedgerEngine] EXISTING_LEDGER_EMPTY: ${dbPath}; recovery required.`);
       } else {
+        // Only create a new ledger when no prior ledger file exists.
         this.db = new SQL.Database();
         initSchema(this.db);
       }

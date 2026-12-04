@@ -22,3 +22,14 @@ sovereigns/
 backups/
 *.sqlite*
 ledger_db.json
+
+# Personal banking, identity, and transaction evidence: keep outside source control.
+MANULIFE_BANK_DIRECT_DEPOSIT_VOID_CHEQUE.pdf
+PRINCIPAL_IDENTITY_CERTIFICATE.pdf
+RECEIPT_swd_manulife_500k_*.pdf
+
+# Runtime ledgers and transfer records must live in protected application storage.
+data_ledger.json
+etransfers.json
+ledger/data_ledger.json
+consolidated_database/data_ledger_*.json

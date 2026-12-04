@@ -22,6 +22,7 @@
     "test:auth-security": "tsx scripts/test-auth-security.ts",
     "test:bootstrap-security": "tsx scripts/test-bootstrap-security.ts",
     "test:auth-api-security": "tsx scripts/test-auth-api-security.ts",
+    "test:auth-runtime-secret": "tsx scripts/test-auth-runtime-secret.ts",
     "test:transaction-security": "tsx scripts/test-transaction-security.ts",
     "test:wise-live": "tsx test-wise-live.ts",
     "test:wise-outbound-e2e": "tsx test-wise-outbound-e2e.ts",

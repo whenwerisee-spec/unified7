@@ -54,21 +54,8 @@ export interface OptimizedStore extends PortfolioState {
   clearBridgeTransaction: (txHash: string) => void;
 }
 
-// Initial baseline holdings (Live data will override these on first sync)
-const INITIAL_HOLDINGS: Record<string, { amount: number | string; depositAddress?: string }> = {
-  BTC: { amount: 1280.50, depositAddress: 'bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u' },
-  ETH: { amount: 109094.2859, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  OP: { amount: 1907246844.7064, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  ARB: { amount: 953623422.3532, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  SOL: { amount: 0, depositAddress: '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU' },
-  USDC: { amount: 422611769.18, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  USDF: { amount: 260668051.49, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  XAUT: { amount: 31045.29, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  LEO: { amount: 8981561.45, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  POL: { amount: 4715975.07, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  WISE_CAD: { amount: 0, depositAddress: 'Wise Balance (CAD)' },
-  WISE_USD: { amount: 1791100.00, depositAddress: 'Wise Cash (USD)' },
-};
+// Start with no assumed balances. Only persisted user records or verified provider/on-chain syncs may populate holdings.
+const INITIAL_HOLDINGS: Record<string, { amount: number | string; depositAddress?: string }> = {};
 
 const initialPrices: Record<string, number> = Object.fromEntries(
   Object.entries(DEFAULT_ORACLE_PRICES).map(([k, v]: [string, OracleMeta]) => [k, v.priceUsd])

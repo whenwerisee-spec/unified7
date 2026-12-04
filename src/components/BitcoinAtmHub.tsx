@@ -270,12 +270,12 @@ export default function BitcoinAtmHub({
                 </span>
               </div>
               <p className="text-xs text-slate-300 mt-1 max-w-2xl">
-                Deposit physical paper cash directly into your Native SegWit vault, or cash out Bitcoin for physical banknotes at thousands of certified 2-Way Bitcoin ATMs across the US & Canada.
+                Public address and stored BTC record are shown for reference only. This screen does not verify address ownership or live on-chain balance; verify both independently before using any deposit or cash-out flow.
               </p>
               <div className="flex flex-wrap items-center gap-3 mt-2 text-[11px] text-slate-400 font-mono">
-                <span className="text-amber-400 font-bold">Vault: {btcBalance.toFixed(2)} BTC</span>
+                <span className="text-amber-400 font-bold">Stored BTC record: {btcBalance.toFixed(2)} BTC</span>
                 <span>•</span>
-                <span className="text-slate-300 truncate max-w-xs">{btcAddress}</span>
+                <span className="text-slate-300 truncate max-w-xs">Configured public address (ownership unverified): {btcAddress || 'Not configured'}</span>
               </div>
             </div>
           </div>

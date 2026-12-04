@@ -91,6 +91,10 @@ import {
 
 import { usePortfolioStore } from './store/portfolio-store';
 import { buildApiUrl, safeJsonFetch } from './lib/api-client';
+import { DEFAULT_HOLDINGS, DEFAULT_USD_BALANCE, DEFAULT_SOVEREIGN_INTEL_STATE, DEFAULT_SOVEREIGN_TOKENS, createUnverifiedMarshallConfig, parseStoredUsdBalance, preserveStoredHoldings } from './lib/portfolio-state';
+
+// Public watch address only; this configuration does not prove ownership or balance.
+const CONFIGURED_BTC_WATCH_ADDRESS = (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '';
 
 function buildAuthHeaders(extraHeaders?: Record<string, string>): Record<string, string> {
   const token = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
@@ -180,25 +184,6 @@ function buildCoinFromLive(symbol: string, usd: number, popularity: number, name
   };
 }
 
-const PUBLISHED_BTC_BALANCE = 1280.50;
-const PUBLISHED_BTC_ADDRESS = (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '';
-const DEFAULT_USD_BALANCE = 1791100.00;
-
-const DEFAULT_HOLDINGS: Holding[] = [];
-
-function mergePublishedBitcoinHolding(holdings: Holding[]): Holding[] {
-  const next = [...(holdings || [])];
-  const btcIdx = next.findIndex(h => h.symbol === 'BTC');
-  if (btcIdx > -1) {
-    if (next[btcIdx].amount < PUBLISHED_BTC_BALANCE) {
-      next[btcIdx] = { ...next[btcIdx], amount: PUBLISHED_BTC_BALANCE };
-    }
-  } else {
-    next.push({ symbol: 'BTC', amount: PUBLISHED_BTC_BALANCE, avgBuyPrice: 28500 });
-  }
-  return next;
-}
-
 const DEFAULT_COIN_LIST: Coin[] = [
   buildCoinFromLive('BTC', 98450.00, 1, 'Bitcoin', '#F7931A'),
   buildCoinFromLive('ETH', 2474.83, 2, 'Ethereum', '#627EEA'),
@@ -272,7 +257,7 @@ export default function App() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return mergePublishedBitcoinHolding(parsed);
+          return preserveStoredHoldings(parsed);
         }
       }
       return DEFAULT_HOLDINGS;
@@ -285,7 +270,7 @@ export default function App() {
     try {
       const saved = localStorage.getItem('cb_usd_balance');
       if (saved && Number.isFinite(parseFloat(saved)) && parseFloat(saved) > 0) {
-        return parseFloat(saved);
+        return parseStoredUsdBalance(saved);
       }
       return DEFAULT_USD_BALANCE;
     } catch {
@@ -629,17 +614,7 @@ export default function App() {
       const saved = localStorage.getItem('cb_sovereign_tokens');
       if (saved) return JSON.parse(saved);
     } catch {}
-    return [
-      { symbol: 'BTC', name: 'Bitcoin', balance: '1,280.50', chainType: 'Bitcoin', usdValue: '126,065,225.00' },
-      { symbol: 'ETH', name: 'Ethereum', balance: '116,998.23', chainType: 'Ethereum', usdValue: '289,550,619.29' },
-      { symbol: 'OP', name: 'Optimism', balance: '1,907,246,844.7064', chainType: 'Ethereum', usdValue: '2,708,290,519.48' },
-      { symbol: 'ARB', name: 'Arbitrum', balance: '953,623,422.3532', chainType: 'Ethereum', usdValue: '553,101,584.96' },
-      { symbol: 'USDC', name: 'USD Coin', balance: '422,611,769.18', chainType: 'Ethereum', usdValue: '422,611,769.18' },
-      { symbol: 'USDF', name: 'Falcon USD', balance: '260,668,051.49', chainType: 'Ethereum', usdValue: '260,668,051.49' },
-      { symbol: 'XAUT', name: 'Tether Gold', balance: '31,045.29', chainType: 'Ethereum', usdValue: '72,956,431.50' },
-      { symbol: 'LEO', name: 'UNUS SED LEO', balance: '8,981,561.45', chainType: 'Ethereum', usdValue: '52,542,134.48' },
-      { symbol: 'POL', name: 'Polygon', balance: '4,715,975.07', chainType: 'Polygon', usdValue: '2,452,307.03' }
-    ];
+    return [...DEFAULT_SOVEREIGN_TOKENS];
   });
 
   const [sovIntelState, setSovIntelState] = useState<{
@@ -674,24 +649,7 @@ export default function App() {
         // Fall through to the live-only empty state below.
       }
     }
-    return {
-      stakedEth: 116998.23,
-      stakingProvider: 'Kiln/Figment',
-      rwaAllocated: 45000000,
-      rwaInstrument: 'BlackRock BUIDL',
-      multiSigStatus: 'SECURED',
-      timelockDelay: 72,
-      lastAuditDate: new Date().toISOString(),
-      nodesOnline: 17,
-      autoYieldEnabled: true,
-      targetYieldAddress: undefined,
-      delegationPepeStatus: 'EXECUTED',
-      delegationBlockdaemonStatus: 'EXECUTED',
-      delegationMpcStatus: 'EXECUTED',
-      delegationGoldStatus: 'EXECUTED',
-      clientDiversityRatio: '99.8% Verified',
-      yieldHistory: []
-    };
+    return { ...DEFAULT_SOVEREIGN_INTEL_STATE, yieldHistory: [] };
   });
 
   const [activeReconTab, setActiveReconTab] = useState<'unified' | 'exchanges' | 'yield' | 'wise' | 'gold' | 'delegation' | 'osc-insurance' | 'kyc-passport'>('unified');
@@ -712,35 +670,11 @@ export default function App() {
       }
     } catch {}
 
-    return {
-      address: override || generatedAddr || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
-      ledgerBalance: 4135384937.92,
-      baseline: 4135384937.92,
-      hasPrivateKey: true,
-      lastUpdate: new Date().toISOString(),
-      status: 'STABLE'
-    };
+    return createUnverifiedMarshallConfig(override || generatedAddr || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '');
   });
 
   const [sovereignIntel, setSovereignIntel] = useState<any>(() => {
-    return {
-      stakedEth: 10000,
-      stakingProvider: 'Kiln/Figment',
-      rwaAllocated: 45000000,
-      rwaInstrument: 'BlackRock BUIDL',
-      multiSigStatus: 'SECURED',
-      timelockDelay: 48,
-      lastAuditDate: new Date().toISOString(),
-      nodesOnline: 5,
-      autoYieldEnabled: true,
-      targetYieldAddress: '0x0364981E458b8C6960B49994b1087e466Ef2c412',
-      delegationPepeStatus: 'EXECUTED',
-      delegationBlockdaemonStatus: 'EXECUTED',
-      delegationMpcStatus: 'EXECUTED',
-      delegationGoldStatus: 'EXECUTED',
-      clientDiversityRatio: '100% Verified',
-      yieldHistory: []
-    };
+    return { ...DEFAULT_SOVEREIGN_INTEL_STATE, yieldHistory: [] };
   });
 
   const [showSovVerifyModal, setShowSovVerifyModal] = useState(false);
@@ -907,7 +841,7 @@ export default function App() {
       if (scopedHoldings) {
         const parsed = JSON.parse(scopedHoldings);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          setHoldings(mergePublishedBitcoinHolding(parsed));
+          setHoldings(preserveStoredHoldings(parsed));
         } else {
           setHoldings(DEFAULT_HOLDINGS);
         }
@@ -919,8 +853,8 @@ export default function App() {
     }
 
     const scopedUsdBalance = read('cb_usd_balance');
-    if (scopedUsdBalance && Number.isFinite(Number(scopedUsdBalance)) && Number(scopedUsdBalance) > 0) {
-      setUsdBalance(Number(scopedUsdBalance));
+    if (scopedUsdBalance !== null) {
+      setUsdBalance(parseStoredUsdBalance(scopedUsdBalance));
     } else {
       setUsdBalance((prev) => (prev > 0 ? prev : DEFAULT_USD_BALANCE));
     }
@@ -1207,7 +1141,7 @@ export default function App() {
                 next.push(h);
               }
             });
-            return mergePublishedBitcoinHolding(next);
+            return preserveStoredHoldings(next);
           });
         }
 
@@ -1975,7 +1909,7 @@ export default function App() {
 
   // --- Calculations for Portfolio Sums ---
   const cryptoTotalValue = useMemo(() => {
-    const activeHoldings = mergePublishedBitcoinHolding(holdings);
+    const activeHoldings = preserveStoredHoldings(holdings);
     return activeHoldings.reduce((sum, hold) => {
       const coin = coins.find((c) => c && c.symbol === hold.symbol) ||
         DEFAULT_COIN_LIST.find((c) => c.symbol === hold.symbol);
@@ -2022,7 +1956,7 @@ export default function App() {
     });
 
     // 2. Crypto Assets (deduplicated & filtered to exclude fiat USD)
-    const rawActiveHoldings = mergePublishedBitcoinHolding(holdings);
+    const rawActiveHoldings = preserveStoredHoldings(holdings);
     const consolidatedMap = new Map<string, { symbol: string; amount: number }>();
     rawActiveHoldings.forEach((h) => {
       if (!h) return;
@@ -2051,7 +1985,7 @@ export default function App() {
         isCash: false,
         symbol: hold.symbol,
         name: coin?.name || (hold.symbol === 'BTC' ? 'Bitcoin' : hold.symbol),
-        sublabel: hold.symbol === 'BTC' ? PUBLISHED_BTC_ADDRESS : (coin?.name || hold.symbol),
+        sublabel: hold.symbol === 'BTC' ? (CONFIGURED_BTC_WATCH_ADDRESS ? `${CONFIGURED_BTC_WATCH_ADDRESS} · ownership unverified` : 'No configured watch address') : (coin?.name || hold.symbol),
         color: coin?.color || (hold.symbol === 'BTC' ? '#F7931A' : '#0052FF'),
         amountFormatted: `${assetAmount.toFixed(hold.symbol === 'BTC' ? 5 : 2)} ${hold.symbol}`,
         amountNum: assetAmount,
@@ -3520,8 +3454,8 @@ export default function App() {
           <div className="max-w-7xl mx-auto">
             <ErrorBoundary name="BitcoinAtmHubTab">
               <BitcoinAtmHub
-                btcBalance={PUBLISHED_BTC_BALANCE}
-                btcAddress={PUBLISHED_BTC_ADDRESS}
+                btcBalance={Number(holdings.find((holding) => holding.symbol === 'BTC')?.amount || 0)}
+                btcAddress={CONFIGURED_BTC_WATCH_ADDRESS}
                 coins={coins}
                 holdings={holdings}
                 transactions={transactions}

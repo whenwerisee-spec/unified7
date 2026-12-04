@@ -10,12 +10,9 @@ import {
   AlertTriangle, LockKeyhole, Power, RefreshCcw, GitBranch, Send
 } from 'lucide-react';
 import { Coin, Holding } from '../types';
-import { 
-  GITHUB_REAL_ADDRESSES, 
-  GITHUB_REAL_HOLDINGS, 
-  GITHUB_REAL_CASH_BALANCE, 
-  GITHUB_REPO_METADATA, 
-  GITHUB_INSTITUTIONAL_PROOF 
+import {
+  GITHUB_REPO_METADATA,
+  GITHUB_INSTITUTIONAL_PROOF
 } from '../data/github-unified6-data';
 
 export interface UnifiedInfo {
@@ -176,7 +173,7 @@ export default function UnifiedRepoHub({
       dailyFiatLimit: 1000000,
       dailyCryptoLimit: 'Unlimited',
       lastSyncedAt: new Date().toISOString(),
-      accountNotes: 'Master Sovereign Vault synchronized with GitHub whenwerisee-spec/UNIFIED6'
+      accountNotes: 'Master Sovereign Vault synchronized with GitHub Imported reference data'
     };
   });
 
@@ -190,12 +187,12 @@ export default function UnifiedRepoHub({
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0 && saved.includes('0x742d35Cc6634C0532925a3b844Bc454e4438f44e')) {
+        if (Array.isArray(parsed)) {
           return parsed;
         }
       } catch (e) { /* fallback */ }
     }
-    return GITHUB_REAL_ADDRESSES;
+    return [];
   });
 
   useEffect(() => {
@@ -1044,28 +1041,15 @@ export default function UnifiedRepoHub({
               </span>
             </div>
             <p className="text-xs text-slate-300 mt-1">
-              Synchronized 10 institutional assets, 12 multi-chain vault addresses, Wise US Inc settlement banking ($1.79M), and cold reserve vaults.
+              Imported registry references are unverified. They are not owner-bound balances, and this component does not import them into the active portfolio.
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              onUpdateHoldings(GITHUB_REAL_HOLDINGS);
-              onUpdateUsdBalance(GITHUB_REAL_CASH_BALANCE);
-              setAddresses(GITHUB_REAL_ADDRESSES);
-              localStorage.setItem('cb_holdings', JSON.stringify(GITHUB_REAL_HOLDINGS));
-              localStorage.setItem('cb_usd_balance', GITHUB_REAL_CASH_BALANCE.toString());
-              localStorage.setItem('cb_unified_addresses', JSON.stringify(GITHUB_REAL_ADDRESSES));
-              showToast('Fully synchronized all assets, addresses & Wise cash from whenwerisee-spec/UNIFIED6!', 'success');
-            }}
-            className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition-all shadow-md flex items-center gap-2 cursor-pointer"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-blue-200" />
-            <span>Sync GitHub Real Assets & Addresses</span>
-          </button>
+          <span className="px-4 py-2 rounded-xl border border-amber-500/30 bg-amber-500/5 text-amber-300 text-xs font-bold">
+            Imported reference data — not verified; portfolio import disabled
+          </span>
         </div>
       </div>
 
@@ -1697,18 +1681,9 @@ export default function UnifiedRepoHub({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setAddresses(GITHUB_REAL_ADDRESSES);
-                  localStorage.setItem('cb_unified_addresses', JSON.stringify(GITHUB_REAL_ADDRESSES));
-                  showToast('Re-synchronized all 12 real addresses from whenwerisee-spec/UNIFIED6!', 'success');
-                }}
-                className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-                <span>Sync GitHub Addresses</span>
-              </button>
+              <span className="px-3.5 py-2 rounded-xl border border-amber-500/30 bg-amber-500/5 text-amber-700 text-xs font-bold">
+                Imported addresses unverified — sync disabled
+              </span>
 
               <button
                 onClick={() => setIsAddAddressModalOpen(true)}
@@ -1833,32 +1808,21 @@ export default function UnifiedRepoHub({
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
                   <Sparkles className="w-5 h-5 text-[#0052FF]" />
-                  <span>Unified Live Assets & Holdings ({holdings.length + 1})</span>
+                  <span>Stored Asset & Holdings Records ({holdings.length})</span>
                 </h2>
                 <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-2xs font-bold border border-blue-200">
                   whenwerisee-spec/UNIFIED6
                 </span>
               </div>
               <p className="text-xs text-gray-500 mt-0.5">
-                Real-time institutional valuations: Bitcoin Sovereign Reserve, Ethereum Master Vault, Falcon USDF, Tether Gold XAUT, and Wise Settlement Cash.
+                Local portfolio records only. No on-chain verification, ownership attestation, or live provider reconciliation is performed by this reference component.
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  onUpdateHoldings(GITHUB_REAL_HOLDINGS);
-                  onUpdateUsdBalance(GITHUB_REAL_CASH_BALANCE);
-                  localStorage.setItem('cb_holdings', JSON.stringify(GITHUB_REAL_HOLDINGS));
-                  localStorage.setItem('cb_usd_balance', GITHUB_REAL_CASH_BALANCE.toString());
-                  showToast('Re-synchronized 10 real assets and $1.79M Wise Cash from whenwerisee-spec/UNIFIED6!', 'success');
-                }}
-                className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-                <span>Sync GitHub Assets & Wise Cash</span>
-              </button>
+              <span className="px-3.5 py-2 rounded-xl border border-amber-500/30 bg-amber-500/5 text-amber-700 text-xs font-bold">
+                Static holdings import disabled — no verified source
+              </span>
 
               <button
                 onClick={() => setIsAddAssetOpen(true)}

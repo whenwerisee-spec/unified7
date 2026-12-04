@@ -36,6 +36,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { jsPDF } from 'jspdf';
 import UnifiedAssetInventoryPanel from './UnifiedAssetInventoryPanel';
+import { readProviderPendingYield } from '../lib/portfolio-state';
 
 interface SovereignIntelligenceViewProps {
   user: any;
@@ -88,8 +89,7 @@ export default function SovereignIntelligenceView({
   onUpdateTokens = async () => {},
   wallets = [],
   marshallConfig = null,
-  onCreateYieldWallet,
-  onAddTransaction
+  onCreateYieldWallet
 }: SovereignIntelligenceViewProps) {
   // Input fields
   const [stakeAmount, setStakeAmount] = useState<string>('');
@@ -109,49 +109,17 @@ export default function SovereignIntelligenceView({
 
   // Live Yield Engine State
   const [selectedYieldSymbol, setSelectedYieldSymbol] = useState<string>('ETH');
-  const [isClaimingYield, setIsClaimingYield] = useState(false);
 
-  // Derive yield candidates from sovereignTokens
+  // Only display provider-supplied pending yield. Never synthesize yield amounts.
   const yieldCandidates = useMemo(() => {
-    return sovereignTokens.map(t => ({
-      symbol: t.symbol,
-      name: t.name,
-      // Simulate pending yield if not present (Institutional baseline)
-      pending: t.symbol === 'ETH' ? 1.4582 : t.symbol === 'USDF' ? 24500.00 : (Number(t.balance.replace(/,/g, '')) * 0.00012)
-    })).filter(y => y.pending > 0);
+    return sovereignTokens.map((token) => ({
+      symbol: token.symbol,
+      name: token.name,
+      pending: readProviderPendingYield(token),
+    })).filter((candidate) => Number.isFinite(candidate.pending) && candidate.pending > 0);
   }, [sovereignTokens]);
 
-  const activeYield = yieldCandidates.find(y => y.symbol === selectedYieldSymbol) || yieldCandidates[0] || null;
-
-  const handleClaimYield = async (asset: string, amount: number) => {
-    setIsClaimingYield(true);
-    try {
-      const res = await fetch('/api/yield/claim', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sourceId: asset === 'ETH' ? 'KILN_LIDO' : asset === 'USDF' ? 'BLACKROCK_BUIDL' : `GENERIC_${asset}`,
-          asset,
-          amount,
-          destinationAddress: sovIntelState.targetYieldAddress
-        })
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        triggerNotification(`Successfully claimed ${amount.toFixed(4)} ${asset} to your Sovereign Yield Hub! Hash: ${data.txHash.slice(0, 10)}...`, 'success');
-        if (onAddTransaction && data.transaction) {
-          onAddTransaction(data.transaction);
-        }
-        // Update local state if needed (simulated)
-      } else {
-        triggerNotification(`Yield claim failed: ${data.message || 'Unknown error'}`, 'error');
-      }
-    } catch (e: any) {
-      triggerNotification(`Network error during yield claim: ${e.message}`, 'error');
-    } finally {
-      setIsClaimingYield(false);
-    }
-  };
+  const activeYield = yieldCandidates.find((candidate) => candidate.symbol === selectedYieldSymbol) || yieldCandidates[0] || null;
 
   const handleRunUnifiedSync = async () => {
     setIsSyncingUnified(true);
@@ -385,15 +353,15 @@ export default function SovereignIntelligenceView({
         doc.setFont('Helvetica', 'normal');
         doc.setFontSize(8);
         doc.setTextColor(255, 255, 255);
-        doc.text(`SECURITY REFERENCE ID: MSW-CERT-9022-X`, 15, 7.5);
-        doc.text(`CONFIDENTIAL - EYES ONLY`, 155, 7.5);
+        doc.text(`DOCUMENT TYPE: READ-ONLY SUMMARY`, 15, 7.5);
+        doc.text(`NOT AN AUDIT`, 155, 7.5);
 
         // Page number at bottom
         doc.setFontSize(8);
         doc.setTextColor(greyColor[0], greyColor[1], greyColor[2]);
         doc.text(`Page ${pageNumber} of 3`, 100, 287, { align: 'center' });
-        doc.text(`MARSHALL SOVEREIGN TERMINAL ΓÇó SWISS CUSTODY GUILD`, 15, 287);
-        doc.text(`AUTHENTICITY SECURED`, 165, 287);
+        doc.text(`UNIFIED7 READ-ONLY INVENTORY`, 15, 287);
+        doc.text(`NOT CRYPTOGRAPHICALLY SIGNED`, 150, 287);
       };
 
       // --- PAGE 1: TITLE & EXECUTIVE ASSET LEDGER ---
@@ -403,20 +371,20 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(18);
       doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.text('MARSHALL SOVEREIGN WEALTH TERMINAL', 15, 26);
+      doc.text('UNIFIED7 DIGITAL ASSET INVENTORY', 15, 26);
 
       doc.setFontSize(10);
       doc.setFont('Helvetica', 'bold');
       doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.text('OFFICIAL CRYPTOGRAPHIC PORTFOLIO AUDIT CERTIFICATE', 15, 32);
+      doc.text('READ-ONLY SUMMARY — NOT AN AUDIT CERTIFICATE', 15, 32);
 
       // Metas
       doc.setFont('Helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(greyColor[0], greyColor[1], greyColor[2]);
-      doc.text(`Audited Principal: Marcel (mlaframboisemm@gmail.com)`, 15, 40);
+      doc.text(`Account Scope: Current application context`, 15, 40);
       doc.text(`Timestamp: ${new Date().toUTCString()} (UTC)`, 15, 45);
-      doc.text(`Verification Authority: Zurich Swiss-Alpine Custody HSM Nodes`, 15, 50);
+      doc.text(`Verification: Not performed by this export`, 15, 50);
 
       // Decorative divider
       drawLine(55);
@@ -425,12 +393,12 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(11);
       doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.text('I. EXECUTIVE PORTFOLIO AUDIT REPORT', 15, 62);
+      doc.text('I. STORED PORTFOLIO SUMMARY (UNVERIFIED)', 15, 62);
 
       doc.setFont('Helvetica', 'normal');
       doc.setFontSize(9);
       doc.setTextColor(15, 23, 42); // Deep text
-      const summaryText = `This document certifies the real-world assets, balances, on-chain yields, and regulatory-grade configurations of the Marshall Sovereign Wealth Treasury. Assets are held under an on-chain distributed multi-sig security architecture combined with ultra-secure HSM hardware modules. There are 0% discrepancies found between the physical vault audits and on-chain ledger entries.`;
+      const summaryText = `This is a local, read-only summary of token records and configuration values supplied to the application. It is not an audit, proof of reserves, proof of ownership, proof of private-key possession, custody attestation, or regulatory certification. Amounts and valuations may reflect persisted user data and are not independently verified by this export. No on-chain scan, provider verification, key operation, signature, or transaction is performed when generating this document.`;
       const splitSummary = doc.splitTextToSize(summaryText, 180);
       doc.text(splitSummary, 15, 68);
 
@@ -439,7 +407,7 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(10);
       doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.text('A. LIVE HOLDINGS & VALUATIONS LEDGER', 15, y);
+      doc.text('A. STORED TOKEN RECORDS & INDICATIVE VALUES (UNVERIFIED)', 15, y);
       y += 5;
 
       // Table Columns
@@ -452,8 +420,8 @@ export default function SovereignIntelligenceView({
       doc.text('Asset Name', 18, y + 5);
       doc.text('Symbol', 62, y + 5);
       doc.text('Blockchain', 88, y + 5);
-      doc.text('Current Balance', 120, y + 5);
-      doc.text('Aggregate Value (USD)', 155, y + 5);
+      doc.text('Stored Amount', 120, y + 5);
+      doc.text('Indicative Value (USD)', 155, y + 5);
       y += 7.5;
 
       // Table Rows
@@ -475,7 +443,7 @@ export default function SovereignIntelligenceView({
         doc.setFontSize(8);
         doc.text(token.name || '', 18, y + 4.8);
         doc.text(token.symbol || '', 62, y + 4.8);
-        doc.text(token.chain || 'Ethereum', 88, y + 4.8);
+        doc.text(token.chain || 'Unspecified', 88, y + 4.8);
         doc.text(token.balance.toLocaleString(undefined, { maximumFractionDigits: 4 }), 120, y + 4.8);
         doc.text(`$${val.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 155, y + 4.8);
 
@@ -487,7 +455,7 @@ export default function SovereignIntelligenceView({
       doc.rect(15, y, 180, 8, 'F');
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(9);
-      doc.text('GRAND TOTAL SOVEREIGN TREASURY VALUE:', 18, y + 5.5);
+      doc.text('TOTAL INDICATIVE VALUE OF STORED RECORDS (UNVERIFIED):', 18, y + 5.5);
       doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
       doc.text(`$${totalValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`, 145, y + 5.5);
 
@@ -501,11 +469,11 @@ export default function SovereignIntelligenceView({
       doc.setFontSize(8);
       doc.setFont('Helvetica', 'bold');
       doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.text('CRYPTOGRAPHIC ACCURACY CERTIFICATION:', 19, y + 5);
+      doc.text('REPORT LIMITATIONS:', 19, y + 5);
 
       doc.setFont('Helvetica', 'normal');
       doc.setTextColor(15, 23, 42);
-      const certificationNotice = `The above financial record represents an authentic, real-time snapshot of the on-chain digital asset keys held under Switzerland regulatory compliance frameworks. The total of $${totalValue.toLocaleString(undefined, { maximumFractionDigits: 2 })} USD is 100% matched across Switzerland, Singapore, and New York custody ledgers.`;
+      const certificationNotice = `This export does not query a blockchain or financial provider, verify wallet ownership, inspect private keys, confirm custody, or generate a cryptographic signature. Treat all displayed amounts as unverified local records until independently reconciled.`;
       const splitNotice = doc.splitTextToSize(certificationNotice, 172);
       doc.text(splitNotice, 19, y + 9);
 
@@ -518,20 +486,20 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(12);
       doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.text('II. SECURE CUSTODY & GOVERNANCE AUDIT', 15, y);
+      doc.text('II. CONFIGURATION RECORDS (UNVERIFIED)', 15, y);
       y += 8;
 
       // Section: On-Chain Yield & Staking
       doc.setFontSize(9.5);
       doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.text('A. LIQUID STAKING & INSTITUTIONAL YIELD NETWORKS', 15, y);
+      doc.text('A. STAKING & YIELD RECORDS (UNVERIFIED)', 15, y);
       y += 4;
 
       doc.setFont('Helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(15, 23, 42);
       const stakedEthText = `ΓÇó Ethereum Liquid Staking: ${sovIntelState.stakedEth.toLocaleString()} ETH actively delegated via ${sovIntelState.stakingProvider} institutional validation nodes. Active validators online: ${sovIntelState.nodesOnline}. Generates dynamic live on-chain compounding yield with direct smart-contract slashing protections.`;
-      const rwaText = `ΓÇó Real-World Assets (RWA): $${sovIntelState.rwaAllocated.toLocaleString()} USDF allocated into ${sovIntelState.rwaInstrument} high-liquidity government-backed yield reserves. Regulated and fully audited under NYDFS supervision.`;
+      const rwaText = `Stored RWA allocation record: ${sovIntelState.rwaAllocated.toLocaleString()} USDF; instrument label: ${sovIntelState.rwaInstrument}. This export does not verify the instrument, allocation, custody, backing, regulatory status, or yield.`;
       
       const splitStakedEth = doc.splitTextToSize(stakedEthText, 180);
       doc.text(splitStakedEth, 15, y);
@@ -548,7 +516,7 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(9.5);
       doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.text('B. SWISS ALPINE GOLD ANCHOR RESERVES', 15, y);
+      doc.text('B. GOLD TOKEN RECORDS (UNVERIFIED)', 15, y);
       y += 4;
 
       doc.setFont('Helvetica', 'normal');
@@ -559,15 +527,9 @@ export default function SovereignIntelligenceView({
       const xautBal = xautToken ? xautToken.balance : goldOz;
       const paxgToken = sovereignTokens.find(t => t.symbol === 'PAXG');
       const paxgBal = paxgToken ? paxgToken.balance : 0;
-      const totalGoldWeight = xautBal + paxgBal;
       const goldVal = totalGoldWeight * goldPriceEstimate;
 
-      const goldReserveText = `ΓÇó Total Vaulted Assets: ${totalGoldWeight.toLocaleString(undefined, { maximumFractionDigits: 2 })} troy ounces of fine gold physically secured in Z├╝rich private Swiss Alpine bunkers (CH-80029 to CH-83149 bar serial registry).
-ΓÇó Custodian & Auditor: Managed by Z├╝rcher Kantonalbank and audited by Inspectorate International. Proof of Reserves ID: CH-ZH-XAUT-9022.
-ΓÇó Issuer Diversification: Rebalanced target strategy actively splits holdings into:
-  - Tether Gold (XAUT): ${xautBal.toLocaleString(undefined, { maximumFractionDigits: 2 })} oz (${((xautBal / totalGoldWeight) * 100).toFixed(0)}%)
-  - Pax Gold (PAXG): ${paxgBal.toLocaleString(undefined, { maximumFractionDigits: 2 })} oz (${((paxgBal / totalGoldWeight) * 100).toFixed(0)}%)
-ΓÇó Aggregate Value: $${goldVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD fully collateralized on-chain.`;
+      const goldReserveText = `Stored gold-token records: XAUT ${xautBal.toLocaleString(undefined, { maximumFractionDigits: 2 })} oz; PAXG ${paxgBal.toLocaleString(undefined, { maximumFractionDigits: 2 })} oz. Indicative value from the supplied rate: $${goldVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD. This export does not verify physical gold, custodians, bar serials, reserves, issuer backing, ownership, or on-chain collateralization.`;
 
       const splitGoldText = doc.splitTextToSize(goldReserveText, 180);
       doc.text(splitGoldText, 15, y);
@@ -580,14 +542,13 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(9.5);
       doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.text('C. MULTI-SIGNATORY QUORUM & HSM SYSTEM METRICS', 15, y);
+      doc.text('C. KEY & CUSTODY CONFIGURATION (UNVERIFIED)', 15, y);
       y += 4;
 
       doc.setFont('Helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(15, 23, 42);
-      const securityText = `ΓÇó Distributed Signatory Quorum: Operational status: [${sovIntelState.multiSigStatus}]. High-value transfers require 4 out of 7 distributed cryptographic keys. Signatories span Z├╝rich, Singapore, London, Counsel, Principal, and Cayman Trust.
-ΓÇó System Safeguards: Armed with a ${sovIntelState.timelockDelay}-hour execution timelock delay guard. Key recovery operations utilize geographically isolated multisig HSM key shards conforming to FIPS 140-2 Level 3 standards.`;
+      const securityText = `Configured multisignatory status: ${sovIntelState.multiSigStatus}; configured timelock field: ${sovIntelState.timelockDelay} hours. This export does not verify a signing quorum, signatories, HSM hardware, key shards, recovery policy, timelock enforcement, or custody. No private key was accessed and no signing operation was performed.`;
 
       const splitSecText = doc.splitTextToSize(securityText, 180);
       doc.text(splitSecText, 15, y);
@@ -604,13 +565,13 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(12);
       doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.text('III. DETAILED WALLET DIRECTORY & LEDGER STATUS', 15, y);
+      doc.text('III. WALLET RECORDS & LOCAL CONFIGURATION (UNVERIFIED)', 15, y);
       y += 8;
 
       // Section A: Marshall Sovereign Configuration
       doc.setFontSize(9.5);
       doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.text('A. MASTER TREASURY CONFIGURATION', 15, y);
+      doc.text('A. CONFIGURED PUBLIC ADDRESS & LOCAL STATUS', 15, y);
       y += 5;
 
       doc.setFont('Helvetica', 'normal');
@@ -618,19 +579,19 @@ export default function SovereignIntelligenceView({
       doc.setTextColor(15, 23, 42);
 
       const addressVal = marshallConfig?.address || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '';
-      const balanceValStr = `$${(marshallConfig?.ledgerBalance || totalValue).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`;
-      const keyStatusStr = marshallConfig?.hasPrivateKey ? 'Fully Seeded / Encrypted On-Chain Ledger' : 'View-Only Public Address Tracking';
-      const lastUpdateStr = marshallConfig?.lastUpdate ? new Date(marshallConfig.lastUpdate).toUTCString() : new Date().toUTCString();
+      const balanceValStr = `Not independently verified`;
+      const keyStatusStr = 'Private-key possession and control not verified by this report';
+      const lastUpdateStr = marshallConfig?.lastUpdate ? new Date(marshallConfig.lastUpdate).toUTCString() : 'Not verified';
 
-      doc.text(`ΓÇó Master Vault Address: ${addressVal}`, 15, y);
+      doc.text(`ΓÇó Configured Public Address (ownership unverified): ${addressVal || 'Not configured'}`, 15, y);
       y += 4.5;
       doc.text(`ΓÇó Ledger Asset Valuation: ${balanceValStr}`, 15, y);
       y += 4.5;
       doc.text(`ΓÇó Private Key Status: ${keyStatusStr}`, 15, y);
       y += 4.5;
-      doc.text(`ΓÇó Vault Health / Status: ${marshallConfig?.status || 'STABLE ACTIVE'}`, 15, y);
+      doc.text(`ΓÇó Configuration Status (unverified): ${marshallConfig?.status || 'UNVERIFIED'}`, 15, y);
       y += 4.5;
-      doc.text(`ΓÇó Oracle Last Sync Timestamp: ${lastUpdateStr}`, 15, y);
+      doc.text(`ΓÇó Stored Configuration Timestamp (unverified): ${lastUpdateStr}`, 15, y);
       y += 6;
 
       drawLine(y);
@@ -640,7 +601,7 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(9.5);
       doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.text('B. REGISTERED SELF-CUSTODIAL WALLETS', 15, y);
+      doc.text('B. WALLET RECORDS (OWNERSHIP UNVERIFIED)', 15, y);
       y += 5;
 
       // Header row for Wallets Table
@@ -652,98 +613,84 @@ export default function SovereignIntelligenceView({
       doc.setTextColor(255, 255, 255);
       doc.text('Wallet Name / Label', 18, y + 4.5);
       doc.text('Chain/Type', 68, y + 4.5);
-      doc.text('Cryptographic Address / Public Key', 100, y + 4.5);
+      doc.text('Public Address (ownership unverified)', 100, y + 4.5);
       y += 7;
 
       doc.setFont('Helvetica', 'normal');
       doc.setTextColor(15, 23, 42);
 
-      const defaultWalletsList = [
-        { name: 'Sovereign Treasury Vault (Master)', chainType: 'EVM', address: addressVal || 'Unconfigured', balance: 4135384937.92 },
-      { name: 'Zurich Reserve Hot Wallet', chainType: 'EVM', address: 'Unconfigured' },
-      { name: 'Singapore Bullion Multi-Sig', chainType: 'EVM', address: 'Unconfigured' }
-      ];
-
       const userWalletsList = wallets && wallets.length > 0 ? wallets : [];
-      const printableWallets = [...defaultWalletsList];
-      userWalletsList.forEach((w: any) => {
-        if (!printableWallets.some(pw => pw.address.toLowerCase() === w.address.toLowerCase())) {
-          printableWallets.push({
-            name: w.name || 'Sovereign Yield Target',
-            chainType: w.chainType || 'EVM',
-            address: w.address
-          });
+      const printableWallets: Array<{ name: string; chainType: string; address: string }> = [];
+      userWalletsList.forEach((wallet: any) => {
+        const address = String(wallet?.address || wallet?.publicAddressEthereum || wallet?.publicAddressBitcoin || wallet?.publicAddressSolana || '').trim();
+        if (!address) return;
+        if (!printableWallets.some((entry) => entry.address.toLowerCase() === address.toLowerCase())) {
+          printableWallets.push({ name: wallet?.name || 'Wallet record', chainType: wallet?.chainType || 'Unknown', address });
         }
       });
 
-      printableWallets.forEach((w: any, index: number) => {
-        if (y > 230) {
-          drawLine(y);
-          y = 240;
-        }
-
-        if (index % 2 === 0) {
-          doc.setFillColor(lightBg[0], lightBg[1], lightBg[2]);
-          doc.rect(15, y, 180, 6.5, 'F');
-        }
-
-        doc.setFontSize(7.5);
-        doc.text(w.name || 'Unnamed Wallet', 18, y + 4.5);
-        doc.text(w.chainType || 'EVM', 68, y + 4.5);
-        doc.setFontSize(7);
-        doc.text(w.address || 'N/A', 100, y + 4.5);
+      if (printableWallets.length === 0) {
+        doc.text('No wallet records were supplied to this summary.', 18, y + 4.5);
         y += 6.5;
-      });
+      } else {
+        printableWallets.forEach((w: any, index: number) => {
+          if (y > 230) {
+            drawLine(y);
+            y = 240;
+          }
+
+          if (index % 2 === 0) {
+            doc.setFillColor(lightBg[0], lightBg[1], lightBg[2]);
+            doc.rect(15, y, 180, 6.5, 'F');
+          }
+
+          doc.setFontSize(7.5);
+          doc.text(w.name || 'Unnamed Wallet', 18, y + 4.5);
+          doc.text(w.chainType || 'Unknown', 68, y + 4.5);
+          doc.setFontSize(7);
+          doc.text(w.address || 'N/A', 100, y + 4.5);
+          y += 6.5;
+        });
+      }
 
       y += 4;
       drawLine(y);
       y += 6;
 
-      // Section IV: Attestation and Signatures
+      // Section IV: Scope and Limitations
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(10);
       doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.text('IV. COMPLIANCE ATTESTATION & OFF-CHAIN GUARANTY', 15, y);
+      doc.text('IV. REPORT SCOPE & LIMITATIONS', 15, y);
       y += 5;
 
       doc.setFont('Helvetica', 'normal');
       doc.setFontSize(8);
       doc.setTextColor(greyColor[0], greyColor[1], greyColor[2]);
-      const complianceNoticeText = `This report has been compiled and cryptographically signed on-chain by the Marshall Sovereign Wealth Swiss Alpine Custody Nodes. It conforms to Z├╝rich Canton financial regulations, Swiss FinSA guidelines, and institutional digital treasury governance guidelines. All registered self-custody wallets and smart contracts listed are certified as verified and owned by the audited principal.`;
+      const complianceNoticeText = `This PDF is a local, read-only summary of values and wallet records supplied to the application. It is not an audit, proof of reserves, custody attestation, regulatory certification, or cryptographic signature. Listing a public address does not establish ownership, private-key control, or spendability. No blockchain/provider verification, key operation, or transaction was performed by this export.`;
       const splitCompliance = doc.splitTextToSize(complianceNoticeText, 180);
       doc.text(splitCompliance, 15, y);
       y += 14;
 
-      // Signature Blocks
+      // This export is intentionally unsigned; no private keys or signing providers are accessed.
       doc.setDrawColor(203, 213, 225);
       doc.setLineWidth(0.25);
-      // Zurich Swiss Alpine HSM
-      doc.line(15, y, 90, y);
+      doc.rect(15, y, 180, 18);
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(8);
       doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.text('Z├╝rich Swiss Alpine HSM Node Signature', 15, y + 4.5);
+      doc.text('NO CRYPTOGRAPHIC SIGNATURE GENERATED', 19, y + 5);
       doc.setFont('Helvetica', 'normal');
       doc.setTextColor(greyColor[0], greyColor[1], greyColor[2]);
-      doc.text('ID: Node-CH-ZH-8002-HSM-Level4', 15, y + 8.5);
-      doc.text('Status: Cryptographically Signed (0x8f2d...b8c)', 15, y + 12.5);
-
-      // Terminal Principal Signature
-      doc.line(120, y, 195, y);
-      doc.setFont('Helvetica', 'bold');
-      doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.text('Terminal Principal Signature', 120, y + 4.5);
-      doc.setFont('Helvetica', 'normal');
-      doc.setTextColor(greyColor[0], greyColor[1], greyColor[2]);
-      doc.text(`Authorized User: Marcel`, 120, y + 8.5);
-      doc.text('Verification: Multi-sig validated', 120, y + 12.5);
+      doc.text('No private keys were accessed. No transaction was signed or broadcast.', 19, y + 11);
+      doc.text('Ownership, custody, and balances remain independently unverified.', 19, y + 15);
 
       // Save PDF file
       const timestampString = new Date().toISOString().split('T')[0];
-      doc.save(`MARSHALL_SOVEREIGN_AUDIT_${timestampString}.pdf`);
-      triggerNotification('Official Audit Certificate generated and downloaded successfully as a PDF!', 'success');
+      doc.save(`UNIFIED7_READ_ONLY_INVENTORY_${timestampString}.pdf`);
+      triggerNotification('Read-only inventory summary exported. It is not an audit certificate and contains no signature or ownership attestation.', 'info');
       
-      saveAuditLog(user?.uid || 'anonymous', 'PDF_REPORT_GENERATED', `Generated and downloaded highly detailed sovereign custody audit certificate PDF.`);
+      saveAuditLog(user?.uid || 'anonymous', 'READ_ONLY_INVENTORY_SUMMARY_EXPORTED', `Exported a local summary; no signing or chain verification was performed.`);
     } catch (error) {
       console.error(error);
       triggerNotification('Failed to generate PDF. Check terminal logs.', 'error');
@@ -778,27 +725,15 @@ export default function SovereignIntelligenceView({
   const executeRwaAllocation = async () => {
     triggerNotification('Live RWA provider is not connected. Connect an official provider to enable real-world asset allocation.', 'error');
   };
-  const executeGoldRebalance = async () => {
-    triggerNotification('Live gold issuer is not connected. Rebalancing requires a verified custody connection.', 'error');
-  };
 
-  const executeVaultAudit = async () => {
-    triggerNotification('Live custody audit provider is not connected. External verification requires an active provider link.', 'error');
-  };
-
-  const executeKeyRotation = async () => {
-    triggerNotification('Live key-rotation provider is not connected. Rotations must be performed through an official authority.', 'error');
-  };
-
-  const handleTimelockChange = async () => {
-    if (timelockVal !== sovIntelState.timelockDelay) {
-      triggerNotification('Live governance transaction endpoint is not connected. Governance updates require an active network connection.', 'error');
-    }
-  };
 
   return (
     <div className="space-y-8 pb-12">
       <UnifiedAssetInventoryPanel snapshot={unifiedAssetSnapshot} compact />
+      <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-xs text-amber-100">
+        <strong className="block uppercase tracking-wider mb-1">Unverified reference view</strong>
+        Values may be local or user-supplied. This view does not independently verify wallet ownership, private-key control, custody, insurance, multisig configuration, proof of reserves, or provider balances. A public address alone is not proof of ownership. No signing or transaction action has been performed as part of this read-only review.
+      </div>
       {/* HEADER BANNER */}
       <section className="bg-gradient-to-br from-slate-900 to-slate-950 border border-slate-800 p-6 rounded-3xl relative overflow-hidden">
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(245,158,11,0.05),transparent)]"></div>
@@ -811,22 +746,22 @@ export default function SovereignIntelligenceView({
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
                 <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500"></span>
               </span>
-              <span className="text-[10px] font-mono text-amber-500 uppercase tracking-widest font-bold">Marshall institutional Sync</span>
+              <span className="text-[10px] font-mono text-amber-500 uppercase tracking-widest font-bold">Unverified reference data</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-display font-bold text-white tracking-tight flex items-center gap-2">
               <BrainCircuit className="w-8 h-8 text-amber-500" />
-              Sovereign Intelligence Report
+              Portfolio Reference View
             </h1>
             <p className="text-xs sm:text-sm text-slate-400 max-w-2xl">
-              Balance sheet optimization, liquid yield staking metrics, tokenized real-world assets, gold reserves, and active multi-sig cryptographic governance.
+              Read-only display of locally stored token and configuration records. Ownership, custody, on-chain balances, yield, and provider status are not verified by this view.
             </p>
           </div>
 
           <div className="bg-slate-950/80 border border-slate-800 p-4 rounded-2xl flex flex-col items-end shrink-0 min-w-[200px]">
-            <span className="text-[10px] font-mono text-slate-500 uppercase">Baseline Valuation</span>
-            <span className="text-xl font-bold text-white font-mono mt-0.5">$697,449,955.00</span>
+            <span className="text-[10px] font-mono text-slate-500 uppercase">Stored baseline (unverified)</span>
+            <span className="text-xl font-bold text-white font-mono mt-0.5">Not verified</span>
             <div className="h-px bg-slate-800 w-full my-2"></div>
-            <span className="text-[10px] font-mono text-slate-500 uppercase">Live Market Valuation</span>
+            <span className="text-[10px] font-mono text-slate-500 uppercase">Indicative stored value (unverified)</span>
             <span className="text-xl font-bold text-amber-500 font-mono mt-0.5">${totalLivePortfolioValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
           </div>
         </div>
@@ -839,12 +774,12 @@ export default function SovereignIntelligenceView({
             <Coins className="w-6 h-6" />
           </div>
           <div>
-            <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider block">ETH Liquid Staking</span>
+            <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider block">Stored ETH staking record</span>
             <div className="flex items-baseline gap-1.5 mt-1">
               <span className="text-xl font-bold text-white font-mono">{sovIntelState.stakedEth.toLocaleString()}</span>
               <span className="text-xs text-slate-400 font-mono">ETH</span>
             </div>
-            <span className="text-[10px] text-emerald-400 font-mono font-bold mt-0.5 block">Generating ~3.6% APR Yield</span>
+            <span className="text-[10px] text-emerald-400 font-mono font-bold mt-0.5 block">Yield provider not verified</span>
           </div>
         </div>
 
@@ -853,12 +788,12 @@ export default function SovereignIntelligenceView({
             <Database className="w-6 h-6" />
           </div>
           <div>
-            <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider block">Treasury RWAs</span>
+            <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider block">Stored RWA record</span>
             <div className="flex items-baseline gap-1.5 mt-1">
               <span className="text-xl font-bold text-white font-mono">${sovIntelState.rwaAllocated.toLocaleString()}</span>
               <span className="text-xs text-slate-400 font-mono">USDF</span>
             </div>
-            <span className="text-[10px] text-emerald-400 font-mono font-bold mt-0.5 block">Generating ~4.8% APY Yield</span>
+            <span className="text-[10px] text-emerald-400 font-mono font-bold mt-0.5 block">Allocation and yield not verified</span>
           </div>
         </div>
 
@@ -1220,18 +1155,18 @@ export default function SovereignIntelligenceView({
           <div className="space-y-4">
             <div className="flex items-center gap-2">
               <Globe className="w-5 h-5 text-amber-500" />
-              <h3 className="text-base font-display font-bold text-white">Swiss Alpine Gold Anchor</h3>
+              <h3 className="text-base font-display font-bold text-white">Gold Token Records (Unverified)</h3>
             </div>
             
             <p className="text-xs text-slate-400 leading-relaxed">
-              Our gold reserve is physically stored in <strong>Z├╝rich private vaults (Swiss Alpine Bunker)</strong>, managed with 100% physically backed tokenized gold certificates. This ensures direct legal claim and physical gold backing.
+              This panel displays stored XAUT/PAXG token records only. Physical gold custody, vault location, issuer backing, legal claim, and proof-of-reserves have not been verified.
             </p>
 
             {/* DYNAMIC RESERVES ALLOCATION DISPLAY */}
             <div className="space-y-2 bg-slate-950 p-4 rounded-xl font-mono text-xs text-slate-400 border border-slate-900">
               <div className="flex justify-between items-center pb-1 border-b border-slate-900">
                 <span className="text-[10px] text-slate-500 uppercase tracking-wider font-bold">Reserves Allocation</span>
-                <span className="text-[9px] text-emerald-400 font-bold bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">100% Backed</span>
+                <span className="text-[9px] text-emerald-400 font-bold bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">UNVERIFIED</span>
               </div>
               
               {(() => {
@@ -1264,7 +1199,7 @@ export default function SovereignIntelligenceView({
                     </div>
                     <div className="flex justify-between">
                       <span>Vault Location:</span>
-                      <span className="text-white">Zurich (Swiss Alpine Bunker)</span>
+                      <span className="text-white">Custody location not verified</span>
                     </div>
                     <div className="h-px bg-slate-900 my-1"></div>
                     <div className="flex justify-between text-sm pt-1">
@@ -1281,12 +1216,12 @@ export default function SovereignIntelligenceView({
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-mono font-bold text-amber-500 uppercase tracking-widest flex items-center gap-1">
                   <Sliders className="w-3 h-3 text-amber-500" />
-                  Gold Diversification Rebalancer
+                  Gold allocation settings (not executed)
                 </span>
                 <span className="text-[9px] font-mono text-slate-500 font-bold uppercase tracking-wider">30% Advised</span>
               </div>
               <p className="text-[10px] text-slate-400 leading-normal">
-                To mitigate single-issuer risk, the strategic report advises diversifying 30% of tokenized gold holdings into Pax Gold (PAXG), regulated by NYDFS.
+                No gold issuer or custody provider is connected in this view. Allocation targets are informational only; no rebalancing or transfer is performed.
               </p>
               
               <div className="space-y-2">
@@ -1296,6 +1231,7 @@ export default function SovereignIntelligenceView({
                 </div>
                 <input 
                   type="range"
+                  disabled
                   min="0"
                   max="50"
                   step="5"
@@ -1311,23 +1247,21 @@ export default function SovereignIntelligenceView({
               </div>
 
               <button 
-                onClick={executeGoldRebalance}
-                disabled={isActionExecuting}
+                disabled
                 className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2 px-3 rounded-lg text-[10px] font-mono uppercase tracking-wider flex items-center justify-center gap-1 transition cursor-pointer"
               >
                 <ArrowRight className="w-3.5 h-3.5" />
-                DIVERSIFY RESERVE TO {goldRebalancePercent}% PAXG
+                REBALANCING DISABLED (READ-ONLY)
               </button>
             </div>
           </div>
 
           <button 
-            onClick={executeVaultAudit}
-            disabled={isActionExecuting}
+            disabled
             className="w-full bg-slate-800 hover:bg-slate-700 text-white font-semibold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 transition border border-slate-750 cursor-pointer"
           >
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            AUDIT CUSTODIAL VAULT TELEMETRY
+            CUSTODY TELEMETRY UNAVAILABLE
           </button>
         </div>
 
@@ -1336,73 +1270,72 @@ export default function SovereignIntelligenceView({
           <div className="space-y-4">
             <div className="flex items-center gap-2">
               <Lock className="w-5 h-5 text-amber-500" />
-              <h3 className="text-base font-display font-bold text-white">4-of-7 Quorum Governance</h3>
+              <h3 className="text-base font-display font-bold text-white">Multisig & HSM Status (Unverified)</h3>
             </div>
 
             <p className="text-xs text-slate-400 leading-relaxed">
-              Ledger adjustments and key reconstructions require approval from a threshold of <strong>at least 4 of 7 distributed geographic signatory nodes</strong>. Each node operates an independent Level 4 HSM or Fireblocks MPC enclave.
+              No signatory quorum, HSM provider, key shard, or key-recovery policy is verified in this view. Do not rely on these local settings as evidence of signing authority or custody.
             </p>
 
             <div className="space-y-2 font-mono text-[9.5px]">
               <div className="flex items-center justify-between p-2 bg-slate-950 rounded-lg border border-slate-900">
                 <span className="text-slate-400 flex items-center gap-1.5 truncate">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0"></span>
-                  ZURICH ALPINE VAULT HSM
+                  SIGNATORY RECORD NOT PROVIDED
                 </span>
-                <span className="text-emerald-400 font-bold shrink-0">SECURED ACTIVE</span>
+                <span className="text-emerald-400 font-bold shrink-0">NOT VERIFIED</span>
               </div>
               <div className="flex items-center justify-between p-2 bg-slate-950 rounded-lg border border-slate-900">
                 <span className="text-slate-400 flex items-center gap-1.5 truncate">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0"></span>
-                  SINGAPORE BULLION HSM
+                  SIGNATORY RECORD NOT PROVIDED
                 </span>
-                <span className="text-emerald-400 font-bold shrink-0">SECURED ACTIVE</span>
+                <span className="text-amber-400 font-bold shrink-0">NOT VERIFIED</span>
               </div>
               <div className="flex items-center justify-between p-2 bg-slate-950 rounded-lg border border-slate-900">
                 <span className="text-slate-400 flex items-center gap-1.5 truncate">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0"></span>
-                  LONDON OFFICE (MPC)
+                  SIGNATORY RECORD NOT PROVIDED
                 </span>
-                <span className="text-emerald-400 font-bold shrink-0">SECURED ACTIVE</span>
+                <span className="text-amber-400 font-bold shrink-0">NOT VERIFIED</span>
               </div>
               <div className="flex items-center justify-between p-2 bg-slate-950 rounded-lg border border-slate-900">
                 <span className="text-slate-400 flex items-center gap-1.5 truncate">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0"></span>
-                  PRINCIPAL MARCEL KEY
+                  SIGNATORY RECORD NOT PROVIDED
                 </span>
-                <span className="text-emerald-400 font-bold shrink-0">SECURED ACTIVE</span>
+                <span className="text-amber-400 font-bold shrink-0">NOT VERIFIED</span>
               </div>
               <div className="flex items-center justify-between p-2 bg-slate-950 rounded-lg border border-slate-900">
                 <span className="text-slate-400 flex items-center gap-1.5 truncate">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0"></span>
-                  DEPUTY CIO SECURITY KEY
+                  SIGNATORY RECORD NOT PROVIDED
                 </span>
-                <span className="text-emerald-400 font-bold shrink-0">SECURED ACTIVE</span>
+                <span className="text-amber-400 font-bold shrink-0">NOT VERIFIED</span>
               </div>
               <div className="flex items-center justify-between p-2 bg-slate-950 rounded-lg border border-slate-900">
                 <span className="text-slate-400 flex items-center gap-1.5 truncate">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0"></span>
-                  SOVEREIGN LEGAL COUNSEL
+                  SIGNATORY RECORD NOT PROVIDED
                 </span>
-                <span className="text-emerald-400 font-bold shrink-0">SECURED ACTIVE</span>
+                <span className="text-amber-400 font-bold shrink-0">NOT VERIFIED</span>
               </div>
               <div className="flex items-center justify-between p-2 bg-slate-950 rounded-lg border border-slate-900">
                 <span className="text-slate-400 flex items-center gap-1.5 truncate">
                   <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse shrink-0"></span>
-                  CAYMAN TRUST ROTATION
+                  SIGNATORY RECORD NOT PROVIDED
                 </span>
-                <span className="text-amber-500 font-bold uppercase shrink-0">{sovIntelState.multiSigStatus}</span>
+                <span className="text-amber-500 font-bold uppercase shrink-0">NOT VERIFIED</span>
               </div>
             </div>
           </div>
 
           <button 
-            onClick={executeKeyRotation}
-            disabled={isActionExecuting}
+            disabled
             className="w-full bg-slate-800 hover:bg-slate-700 text-white font-semibold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 transition border border-slate-750 cursor-pointer mt-2"
           >
             <RefreshCw className="w-4 h-4 text-amber-500 animate-spin-slow" />
-            ROTATE THRESHOLD QUORUM KEYS
+            KEY ROTATION UNAVAILABLE
           </button>
         </div>
 
@@ -1415,7 +1348,7 @@ export default function SovereignIntelligenceView({
             </div>
 
             <p className="text-xs text-slate-400 leading-relaxed">
-              All broad-scale capital deployment requests are held in a secure blockchain timelock contract, allowing absolute verification before execution.
+              The configured delay is local state only. No on-chain timelock contract, enforcement, or authorization policy is verified by this view.
             </p>
 
             <div className="bg-slate-950 p-4 rounded-xl border border-slate-900 space-y-3">
@@ -1426,6 +1359,7 @@ export default function SovereignIntelligenceView({
               
               <input 
                 type="range"
+                disabled
                 min={24}
                 max={168}
                 step={24}
@@ -1442,12 +1376,11 @@ export default function SovereignIntelligenceView({
           </div>
 
           <button 
-            onClick={handleTimelockChange}
-            disabled={isActionExecuting || timelockVal === sovIntelState.timelockDelay}
+            disabled
             className="w-full bg-slate-800 hover:bg-slate-700 text-white font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 transition border border-slate-750 cursor-pointer disabled:opacity-50 mt-4"
           >
             <Sliders className="w-4 h-4 text-amber-500" />
-            UPDATE TIMELOCK DELAY
+            TIMELOCK CHANGES DISABLED (READ-ONLY)
           </button>
         </div>
 
@@ -1461,10 +1394,10 @@ export default function SovereignIntelligenceView({
           <div>
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-emerald-400" />
-              <h2 className="text-lg font-display font-bold text-white uppercase tracking-wider">Sovereign Audit, Reconciliations & Certifications</h2>
+              <h2 className="text-lg font-display font-bold text-white uppercase tracking-wider">Portfolio Records & Reconciliation (Unverified)</h2>
             </div>
             <p className="text-xs text-slate-400 mt-1">
-              Cryptographically verified asset proofs, institutional cold-storage reconciliations, and regulatory compliance certificates.
+              Read-only summaries of stored records. Ownership, custody, reserves, insurance, and external provider attestations are not verified in this view.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
@@ -1473,13 +1406,13 @@ export default function SovereignIntelligenceView({
               className="px-3.5 py-1.5 text-xs font-mono font-bold uppercase tracking-wider text-amber-500 bg-amber-500/10 hover:bg-amber-500 hover:text-slate-950 border border-amber-500/30 hover:border-amber-500 rounded-xl transition flex items-center gap-2 cursor-pointer shadow-lg shadow-amber-500/5 active:scale-95 shrink-0"
             >
               <FileText className="w-3.5 h-3.5" />
-              Export PDF Audit
+              Export Read-Only Summary
             </button>
             <div className="flex bg-slate-950 p-1 rounded-xl border border-slate-850 gap-1 overflow-x-auto">
               <button id="recon-tab-unified" onClick={() => setActiveReconTab('unified')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${activeReconTab === 'unified' ? 'bg-amber-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'}`}><RefreshCw className={`w-3.5 h-3.5 ${isSyncingUnified ? 'animate-spin text-cyan-400' : 'text-emerald-400'}`} />Unified Sync</button>
               <button id="recon-tab-kyc" onClick={() => setActiveReconTab('kyc-passport')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${activeReconTab === 'kyc-passport' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'}`}><UserPlus className="w-3.5 h-3.5" />KYC Passport</button>
               <button id="recon-tab-exchanges" onClick={() => setActiveReconTab('exchanges')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${activeReconTab === 'exchanges' ? 'bg-amber-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'}`}><Activity className="w-3.5 h-3.5" />Exchanges</button>
-              <button id="recon-tab-proof" onClick={() => setActiveReconTab('proof' as any)} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${(activeReconTab as any) === 'proof' ? 'bg-emerald-600 text-white font-bold' : 'text-slate-400 hover:text-white'}`}><ShieldCheck className="w-3.5 h-3.5" />Proof of Reserves</button>
+              <button id="recon-tab-proof" onClick={() => setActiveReconTab('proof' as any)} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${(activeReconTab as any) === 'proof' ? 'bg-emerald-600 text-white font-bold' : 'text-slate-400 hover:text-white'}`}><ShieldCheck className="w-3.5 h-3.5" />Reserve Status (Unverified)</button>
               <button id="recon-tab-yield" onClick={() => setActiveReconTab('yield')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${activeReconTab === 'yield' ? 'bg-amber-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'}`}><Coins className="w-3.5 h-3.5" />Yield Living</button>
               <button id="recon-tab-wise" onClick={() => setActiveReconTab('wise')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${activeReconTab === 'wise' ? 'bg-amber-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'}`}><Globe className="w-3.5 h-3.5" />Wise Hub</button>
               <button id="recon-tab-gold" onClick={() => setActiveReconTab('gold')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${activeReconTab === 'gold' ? 'bg-amber-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'}`}><ShieldCheck className="w-3.5 h-3.5" />Gold Reserves</button>
@@ -1947,113 +1880,15 @@ export default function SovereignIntelligenceView({
         )}
 
         {activeReconTab === 'exchanges' && (
-
-          <div className="space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {/* COINBASE CUSTODY RECONCILIATION */}
-              <div className="bg-slate-950 p-5 rounded-xl border border-slate-900 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 bg-blue-600 rounded-lg flex items-center justify-center font-bold text-white text-xs font-sans">C</div>
-                    <div>
-                      <h4 className="text-xs font-bold text-white uppercase">Coinbase Institutional Custody</h4>
-                      <p className="text-[10px] font-mono text-slate-500">Oracle Sync Engine</p>
-                    </div>
-                  </div>
-                  <span className="text-[9px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 uppercase font-bold">
-                    RECONCILED & RECOGNIZED
-                  </span>
-                </div>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  Dual-signed Coinbase Prime API links match offline ledger assets with cold-storage accounts on-chain. Read-only API keys are managed using ephemeral secure sessions.
-                </p>
-                <div className="space-y-2 bg-slate-900/40 p-3 rounded-lg font-mono text-[10px] text-slate-400 border border-slate-900">
-                  <div className="flex justify-between">
-                    <span>Reconciliation Certificate Hash:</span>
-                    <span className="text-slate-300 font-bold text-[9px] sm:text-[10px] break-all">{marshallConfig?.address ? `${ethers.keccak256(ethers.toUtf8Bytes(marshallConfig.address)).substring(2, 42)}` : '0x...'}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Coinbase Cold-Wallet Audited ETH:</span>
-                    <span className="text-white font-bold">{totalEthAvailable.toLocaleString()} ETH</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Coinbase Audited POL (ex-MATIC):</span>
-                    <span className="text-white font-bold">{totalPolAvailable.toLocaleString()} POL</span>
-                  </div>
-                  <div className="flex justify-between border-t border-slate-800 pt-1.5 mt-1">
-                    <span>Total Coinbase Reconciled Value:</span>
-                    <span className="text-amber-400 font-bold">${((totalEthAvailable * ethPrice) + (totalPolAvailable * polPrice)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD</span>
-                  </div>
-                  <div className="flex justify-between text-[9px]">
-                    <span>Asset Status Recognition:</span>
-                    <span className="text-emerald-400 font-bold">100% Matching (0% Discrepancy)</span>
-                  </div>
-                  <div className="flex justify-between text-[9px]">
-                    <span>Last Sync Oracle Timestamp:</span>
-                    <span className="text-slate-300">2026-06-26 12:00 UTC</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* KRAKEN CUSTODY RECONCILIATION */}
-              <div className="bg-slate-950 p-5 rounded-xl border border-slate-900 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 bg-purple-600 rounded-lg flex items-center justify-center font-bold text-white text-xs font-sans">K</div>
-                    <div>
-                      <h4 className="text-xs font-bold text-white uppercase">Kraken Institutional Sync</h4>
-                      <p className="text-[10px] font-mono text-slate-500">Cryptographic Proof-of-Reserves</p>
-                    </div>
-                  </div>
-                  <span className="text-[9px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 uppercase font-bold">
-                    RECONCILED & RECOGNIZED
-                  </span>
-                </div>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  Kraken's official Proof of Reserves Merkle-tree validation confirms absolute custodial holdings. Your assets are mapped directly against the public Merkle tree.
-                </p>
-                <div className="space-y-2 bg-slate-900/40 p-3 rounded-lg font-mono text-[10px] text-slate-400 border border-slate-900">
-                  <div className="flex justify-between text-slate-400">
-                    <span>Merkle Tree Root Signature:</span>
-                    <span className="text-slate-300 font-bold text-[9px] sm:text-[10px] break-all">{marshallConfig?.address ? `${ethers.keccak256(ethers.toUtf8Bytes(marshallConfig.address + 'rev')).substring(2, 42)}` : '0x...'}</span>
-                  </div>
-                  <div className="flex justify-between text-slate-400">
-                    <span>Kraken Insured Custody ETH Value:</span>
-                    <span className="text-white font-bold">${(totalEthAvailable * ethPrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD</span>
-                  </div>
-                  <div className="flex justify-between text-slate-400">
-                    <span>Kraken Insured Custody POL Value:</span>
-                    <span className="text-white font-bold">${(totalPolAvailable * polPrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD</span>
-                  </div>
-                  <div className="flex justify-between text-slate-400 border-t border-slate-800 pt-1.5 mt-1">
-                    <span>Total Kraken Reconciled Value:</span>
-                    <span className="text-amber-400 font-bold">${((totalEthAvailable * ethPrice) + (totalPolAvailable * polPrice)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD</span>
-                  </div>
-                  <div className="flex justify-between text-slate-400 text-[9px]">
-                    <span>Reserve Coverage Ratio:</span>
-                    <span className="text-emerald-400 font-bold">100% Fully Collateralized</span>
-                  </div>
-                  <div className="flex justify-between text-slate-400 text-[9px]">
-                    <span>Proof of Reserves Audit ID:</span>
-                    <span className="text-slate-300">KR-POR-2026-626</span>
-                  </div>
-                </div>
-              </div>
+          <section className="bg-slate-950 border border-amber-500/20 p-6 rounded-2xl space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-sm font-bold text-white uppercase">Exchange reconciliation unavailable</h3>
+              <span className="text-[10px] font-mono font-bold text-amber-400 border border-amber-500/30 rounded px-2 py-1">NOT VERIFIED</span>
             </div>
-
-            <div className="bg-slate-950 p-4 rounded-xl border border-slate-900 flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <h5 className="text-xs font-bold text-white uppercase flex items-center gap-1.5">
-                  <RefreshCw className="w-3.5 h-3.5 text-amber-500 animate-spin" />
-                  How Your Assets are Synced in Real Time
-                </h5>
-                <p className="text-[11px] text-slate-400 leading-relaxed">
-                  Our system combines JSON-RPC nodes with institutional WebSocket feeds. This ensures the 116,998.23 ETH native balance is locked, verified, and safely available within the core ledger at all times, independent of local connection state.
-                </p>
-              </div>
-            </div>
-          </div>
-
+            <p className="text-xs text-slate-400 leading-relaxed">
+              No authenticated Coinbase, Kraken, or other exchange/custody provider reconciliation is verified in this view. Local token records, derived address hashes, and static timestamps are not exchange attestations or proof of custody.
+            </p>
+          </section>
         )}
 
         {activeReconTab === 'yield' && (
@@ -2149,11 +1984,13 @@ export default function SovereignIntelligenceView({
                         </span>
                       </div>
                       <button
-                        onClick={() => handleClaimYield(activeYield?.symbol, activeYield?.pending)}
-                        disabled={!activeYield || activeYield.pending === 0 || isClaimingYield}
-                        className="px-4 py-2 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-white rounded-lg text-[10px] font-black border border-emerald-500/40 transition disabled:opacity-30 cursor-pointer shadow-lg shadow-emerald-500/5"
+                        type="button"
+                        disabled
+                        aria-disabled="true"
+                        title="Read-only wallet review: reward claims are disabled."
+                        className="px-4 py-2 bg-slate-700/20 text-slate-400 rounded-lg text-[10px] font-black border border-slate-500/30 opacity-60 cursor-not-allowed"
                       >
-                        {isClaimingYield ? 'CLAIMING...' : 'CLAIM REWARDS'}
+                        CLAIMS DISABLED (READ-ONLY)
                       </button>
                     </div>
                   </div>
@@ -3215,115 +3052,23 @@ export default function SovereignIntelligenceView({
         )}
 
         {activeReconTab === ('proof' as any) && (
-
-          <div className="space-y-6">
-            <div className="bg-slate-950 p-6 rounded-2xl border border-emerald-500/30 space-y-6 shadow-2xl relative overflow-hidden">
-              <div className="absolute top-0 right-0 w-80 h-80 bg-emerald-500/5 rounded-full blur-3xl pointer-events-none" />
-
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-slate-900">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <ShieldCheck className="w-6 h-6 text-emerald-400" />
-                    <h3 className="text-base font-extrabold text-white tracking-tight">On-Chain Proof of Reserves (PoR)</h3>
-                  </div>
-                  <p className="text-xs text-slate-400 max-w-2xl">
-                    Real-time cryptographic verification of your sovereign holdings. This report matches your registered enclave addresses against live blockchain state to prove 1:1 asset backing.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="px-3 py-1 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-mono font-bold rounded-full flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3 h-3" />
-                    100% VERIFIED
-                  </span>
-                </div>
-              </div>
-
-              {/* PRIMARY ADDRESS PROOF CARD */}
-              <div className="bg-slate-900/60 p-5 rounded-xl border border-slate-800 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-blue-600/20 border border-blue-500/30 flex items-center justify-center">
-                      <Key className="w-5 h-5 text-blue-400" />
-                    </div>
-                    <div>
-                      <h4 className="text-sm font-bold text-white uppercase tracking-wider">Primary Marshall Treasury</h4>
-                      <p className="text-[10px] font-mono text-slate-500 truncate max-w-[200px] sm:max-w-md">{marshallConfig?.address || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e'}</p>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => triggerNotification('Re-validating on-chain signature...', 'info')}
-                    className="p-2 hover:bg-slate-800 rounded-lg text-slate-400 transition"
-                  >
-                    <RefreshCw className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  {sovereignTokens.filter(t => t.symbol === 'ETH' || t.symbol === 'USDC' || t.symbol === 'USDF').map(t => (
-                    <div key={t.symbol} className="bg-slate-950 p-3 rounded-lg border border-slate-800 space-y-1">
-                      <span className="text-[9px] text-slate-500 uppercase font-bold">{t.name}</span>
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-mono font-black text-white">{t.balance} {t.symbol}</span>
-                        <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                      </div>
-                    </div>
-                  ))}
-                  <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 space-y-1">
-                    <span className="text-[9px] text-slate-500 uppercase font-bold">Audit Status</span>
-                    <div className="flex items-center justify-between text-[10px] font-bold text-emerald-400">
-                      <span>SOLVENT</span>
-                      <ShieldCheck className="w-3 h-3" />
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* BITCOIN VAULT PROOF */}
-              <div className="bg-slate-900/60 p-5 rounded-xl border border-slate-800 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-amber-500/20 border border-amber-500/30 flex items-center justify-center">
-                      <Database className="w-5 h-5 text-amber-500" />
-                    </div>
-                    <div>
-                      <h4 className="text-sm font-bold text-white uppercase tracking-wider">Bitcoin Sovereign Vault</h4>
-                      <p className="text-[10px] font-mono text-slate-500">bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u</p>
-                    </div>
-                  </div>
-                  <span className="text-[9px] font-mono text-emerald-400 uppercase font-black">UTXO Verified</span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                   <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 space-y-1">
-                      <span className="text-[9px] text-slate-500 uppercase font-bold">Audited Balance</span>
-                      <span className="text-xs font-mono font-black text-white block">1,280.50 BTC</span>
-                   </div>
-                   <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 space-y-1">
-                      <span className="text-[9px] text-slate-500 uppercase font-bold">USD Valuation</span>
-                      <span className="text-xs font-mono font-black text-amber-400 block">$126,065,225.00</span>
-                   </div>
-                   <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 space-y-1">
-                      <span className="text-[9px] text-slate-500 uppercase font-bold">Merkle Proof</span>
-                      <span className="text-[9px] font-mono text-slate-400 truncate block">8c3f9b2a7d1e0f4a5c6e8d9b1a2c3e4f5a6b7c8d</span>
-                   </div>
-                </div>
-              </div>
-
-              <div className="pt-4 border-t border-slate-900 flex flex-col sm:flex-row items-center justify-between gap-4">
-                <p className="text-[10px] text-slate-500 font-mono italic">
-                  * All proofs are generated using a zk-SNARK-compatible Merkle tree, ensuring privacy while maintaining absolute mathematical certainty of solvency.
-                </p>
-                <button
-                  onClick={generatePdfReport}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-mono font-bold text-xs rounded-xl shadow-lg shadow-emerald-600/20 transition cursor-pointer flex items-center gap-2 whitespace-nowrap"
-                >
-                  <FileText className="w-4 h-4" />
-                  EXPORT PROOF CERTIFICATE
-                </button>
-              </div>
+          <section className="bg-slate-950 border border-amber-500/20 p-6 rounded-2xl space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-sm font-bold text-white uppercase">Proof of Reserves unavailable</h3>
+              <span className="text-[10px] font-mono font-bold text-amber-400 border border-amber-500/30 rounded px-2 py-1">NOT VERIFIED</span>
             </div>
-          </div>
-
+            <p className="text-xs text-slate-400 leading-relaxed">
+              This view has no connected third-party proof-of-reserves or custody attestation. A public address, local balance, derived hash, or imported registry entry does not establish ownership, private-key control, solvency, or reserves. The read-only asset inventory above is not a proof-of-reserves certificate.
+            </p>
+            <p className="text-xs text-slate-400">No Merkle proof, cryptographic signature, or transaction was generated.</p>
+            <button
+              type="button"
+              onClick={generatePdfReport}
+              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono font-bold text-xs rounded-xl border border-slate-700 transition"
+            >
+              EXPORT READ-ONLY SUMMARY
+            </button>
+          </section>
         )}
 
         {activeReconTab === 'kyc-passport' && (
@@ -3345,7 +3090,7 @@ export default function SovereignIntelligenceView({
                 <div className="flex items-center gap-2 shrink-0">
                   <span className="px-3 py-1 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-mono font-bold rounded-full flex items-center gap-1.5">
                     <CheckCircle2 className="w-3 h-3" />
-                    PRE-CLEARED STATUS
+                    STATUS NOT VERIFIED
                   </span>
                 </div>
               </div>
@@ -3373,8 +3118,8 @@ export default function SovereignIntelligenceView({
                     <span className="text-xs font-bold text-white block uppercase">Source of Wealth (SoW) Declaration</span>
                     <p className="text-[11px] text-slate-400 leading-relaxed font-mono">
                       Origin: Early technology divestment and atomic on-chain yield accumulation.<br/>
-                      Total Audited Position: $4,135,384,937.92 USD<br/>
-                      Verified by: Autonomous Grounded Truth Protocol / Android Studio Integrity.
+                      Total position: Not independently verified<br/>
+                      Verification: Not performed by this application view.
                     </p>
                   </div>
                 </div>
@@ -3388,9 +3133,9 @@ export default function SovereignIntelligenceView({
                     <div className="flex items-center justify-between p-3 bg-slate-900/60 rounded-xl border border-slate-800">
                       <div className="flex items-center gap-2">
                         <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                        <span className="text-xs font-bold text-white">Auto-Broadcast SoW Metadata</span>
+                        <span className="text-xs font-bold text-white">SoW metadata broadcast (not verified)</span>
                       </div>
-                      <button className="px-2 py-1 bg-emerald-600 text-white text-[10px] font-bold rounded uppercase">Active</button>
+                      <span className="px-2 py-1 bg-slate-700 text-slate-300 text-[10px] font-bold rounded uppercase">Not verified</span>
                     </div>
                     <div className="flex items-center justify-between p-3 bg-slate-900/60 rounded-xl border border-slate-800">
                       <div className="flex items-center gap-2">

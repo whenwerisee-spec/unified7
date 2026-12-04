@@ -35,6 +35,7 @@
     "test:wise-operator-report": "tsx wise-outbound-ready.ts",
     "test:wise-auth-health": "tsx test-wise-auth-health.ts",
     "test:ledger-integrity": "tsx test-ledger-integrity.ts",
+    "test:double-entry-invariants": "tsx scripts/test-double-entry-ledger-invariants.ts",
     "test:wise-production-suite": "tsx test-wise-production-suite.ts",
     "test:wise-production-suite:deep": "tsx test-wise-production-suite.ts --deep",
     "test:extended-suite": "tsx test-extended-suite.ts",

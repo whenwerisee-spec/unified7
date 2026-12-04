@@ -1,0 +1,32 @@
+name: Core ledger encryption guard
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/db/ledger.ts"
+      - "src/db/ledger-encryption-guard.ts"
+      - "src/lib/encrypted-db.ts"
+      - "scripts/test-ledger-encryption-guard.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/core-ledger-encryption-guard.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  ledger-encryption-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:ledger-encryption-guard
+      - run: npm run test:transactional-ledger-guard
+      - run: npm run lint
+      - run: npm run build

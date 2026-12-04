@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { EncryptedStorage } from '../lib/encrypted-db.js';
+import { readLedgerPayloadStrict } from './ledger-encryption-guard.js';
 
 // Types for the Relational Schema
 export interface DBUser {
@@ -158,9 +159,19 @@ const configuredDbFilePath = String(process.env.SOVEREIGN_DB_FILE_PATH || '').tr
 const defaultDbFilePath = path.join(process.cwd(), 'src', 'db', 'database.json');
 const persistentMountAvailable = fs.existsSync('/data') && fs.statSync('/data').isDirectory();
 const configuredPath = configuredDbFilePath ? path.resolve(process.cwd(), configuredDbFilePath) : '';
-// Do not point the active ledger at an unmounted /data directory: on Render Free
-// this may be an ephemeral directory and startup must remain available in standby.
-const DB_FILE_PATH = configuredPath && configuredPath.startsWith('/data/') && persistentMountAvailable
+const isProductionRuntime = String(process.env.NODE_ENV || '').trim() === 'production';
+const configuredPathRequiresPersistentMount = Boolean(configuredPath && configuredPath.startsWith('/data/'));
+
+if (isProductionRuntime && configuredPathRequiresPersistentMount && !persistentMountAvailable) {
+  throw new Error(
+    'PERSISTENT_LEDGER_MOUNT_UNAVAILABLE: production was configured to store the ledger under /data, ' +
+    'but the persistent mount is unavailable. Startup is blocked to prevent silently switching to an ephemeral project-path ledger.'
+  );
+}
+
+// Production must never silently create a new empty ledger when the expected ledger is absent.
+// A first-time production bootstrap requires an explicit, operator-controlled opt-in.
+const DB_FILE_PATH = configuredPathRequiresPersistentMount && persistentMountAvailable
   ? configuredPath
   : defaultDbFilePath;
 const BOOTSTRAP_LOCK_FILE_PATH = path.join(path.dirname(DB_FILE_PATH), 'bootstrap.lock');
@@ -248,23 +259,28 @@ class RelationalLedgerDatabase {
 
   // Synchronous load to simplify initialization
   private load() {
+    if (
+      isProductionRuntime &&
+      !fs.existsSync(DB_FILE_PATH) &&
+      process.env.ALLOW_EMPTY_PRODUCTION_LEDGER_BOOTSTRAP !== 'true'
+    ) {
+      throw new Error(
+        'PRODUCTION_LEDGER_MISSING: the configured production ledger does not exist. ' +
+        'Restore the verified ledger backup to the persistent storage mount before startup. ' +
+        'Do not create a replacement empty ledger. An explicit first-time bootstrap requires ALLOW_EMPTY_PRODUCTION_LEDGER_BOOTSTRAP=true.'
+      );
+    }
+
     const dir = path.dirname(DB_FILE_PATH);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
 
-    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
+    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
 
     if (fs.existsSync(DB_FILE_PATH)) {
-      let fileContent = '';
-      const decrypted = EncryptedStorage.readEncryptedFile(DB_FILE_PATH, encryptionKey);
-      if (decrypted) {
-        fileContent = decrypted;
-        console.log('[LEDGER DATABASE] Vault Unlocked: AES-256 Decryption Active.');
-      } else {
-        fileContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
-        console.warn('[LEDGER DATABASE] Vault Open: Running in Standard Mode.');
-      }
+      const fileContent = readLedgerPayloadStrict(DB_FILE_PATH, encryptionKey);
+      console.log('[LEDGER DATABASE] Existing ledger authenticated and loaded.');
 
       this.state = this.normalizeState(JSON.parse(fileContent));
       this.enforceBootstrapEnvGuard();
@@ -338,11 +354,14 @@ class RelationalLedgerDatabase {
       const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
       const jsonState = JSON.stringify(this.state, null, 2);
 
+      if (!encryptionKey && process.env.NODE_ENV === 'production') {
+        throw new Error('LEDGER_ENCRYPTION_KEY_REQUIRED');
+      }
       if (encryptionKey) {
         EncryptedStorage.writeEncryptedFile(DB_FILE_PATH, jsonState, encryptionKey);
       } else {
         const tempPath = `${DB_FILE_PATH}.tmp`;
-        fs.writeFileSync(tempPath, jsonState, 'utf-8');
+        fs.writeFileSync(tempPath, jsonState, { encoding: 'utf-8', flag: 'wx', mode: 0o600 });
         fs.renameSync(tempPath, DB_FILE_PATH);
       }
 
@@ -351,6 +370,7 @@ class RelationalLedgerDatabase {
       }
     } catch (e) {
       console.error('Failed to save relational database to disk:', e);
+      throw e;
     }
   }
 
@@ -1232,7 +1252,8 @@ class RelationalLedgerDatabase {
     const stats = fs.statSync(DB_FILE_PATH);
     if (stats.mtimeMs <= this.lastLoadedAt) return;
 
-    const fileContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
+    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
+    const fileContent = readLedgerPayloadStrict(DB_FILE_PATH, encryptionKey);
     this.state = this.normalizeState(JSON.parse(fileContent));
     this.lastLoadedAt = stats.mtimeMs;
   }

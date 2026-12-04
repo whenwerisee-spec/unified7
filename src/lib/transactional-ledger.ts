@@ -28,12 +28,29 @@ export class TransactionalLedgerEngine {
   private static db: Database | null = null;
   private static initialized: boolean = false;
   private static getDbFilePath(): string {
-    if (process.env.LEDGER_DB_PATH) {
-      return process.env.LEDGER_DB_PATH;
+    const configuredPath = String(process.env.LEDGER_DB_PATH || '').trim();
+    const isProduction = String(process.env.NODE_ENV || '').trim() === 'production';
+    const dataMountAvailable = fs.existsSync('/data') && fs.statSync('/data').isDirectory();
+
+    if (configuredPath) {
+      if (isProduction && configuredPath.startsWith('/data/') && !dataMountAvailable) {
+        throw new Error(
+          'PERSISTENT_LEDGER_MOUNT_UNAVAILABLE: LEDGER_DB_PATH targets /data, but the production persistent mount is unavailable.'
+        );
+      }
+      return configuredPath;
     }
-    if (fs.existsSync('/data')) {
+
+    if (dataMountAvailable) {
       return '/data/ledger.sqlite';
     }
+
+    if (isProduction) {
+      throw new Error(
+        'PRODUCTION_LEDGER_PATH_REQUIRED: configure LEDGER_DB_PATH to an approved persistent production location; refusing an ephemeral project-path ledger.'
+      );
+    }
+
     return path.join(process.cwd(), 'ledger_atomic.sqlite');
   }
 
@@ -51,12 +68,10 @@ export class TransactionalLedgerEngine {
       const SQL = await initSqlJs();
       
       let fileBuffer: Buffer | null = null;
-      if (fs.existsSync(dbPath)) {
-        try {
-          fileBuffer = fs.readFileSync(dbPath);
-        } catch (e) {
-          console.warn('[TransactionalLedgerEngine] Warning reading sqlite file, recreating in memory:', e);
-        }
+      const ledgerFileExists = fs.existsSync(dbPath);
+      if (ledgerFileExists) {
+        // Read failures are fatal: preserve the existing ledger and never fall back to an empty database.
+        fileBuffer = fs.readFileSync(dbPath);
       }
 
       const initSchema = (db: Database) => {
@@ -90,28 +105,45 @@ export class TransactionalLedgerEngine {
       };
 
       if (fileBuffer && fileBuffer.length > 0) {
+        // Fail closed: never replace a corrupt or unreadable financial ledger with a new empty database.
+        let candidateDb: Database;
         try {
-          const candidateDb = new SQL.Database(fileBuffer);
-          candidateDb.exec('PRAGMA integrity_check;');
-          initSchema(candidateDb);
-          this.db = candidateDb;
-        } catch (e: any) {
-          console.warn('[TransactionalLedgerEngine] Corrupted or malformed SQLite disk image detected. Re-initializing fresh database:', e?.message || e);
-          try {
-            if (fs.existsSync(dbPath)) {
-              fs.renameSync(dbPath, `${dbPath}.corrupt.${Date.now()}`);
-            }
-          } catch (_) {}
-          this.db = new SQL.Database();
-          initSchema(this.db);
+          candidateDb = new SQL.Database(fileBuffer);
+        } catch (error: any) {
+          throw new Error(
+            `[TransactionalLedgerEngine] SQLITE_OPEN_FAILED: existing ledger preserved at ${dbPath}; recovery required. ${error?.message || error}`
+          );
         }
+
+        const integrity = candidateDb.exec('PRAGMA integrity_check;');
+        const integrityResult = integrity?.[0]?.values?.[0]?.[0];
+        if (integrityResult !== 'ok') {
+          candidateDb.close();
+          throw new Error(
+            `[TransactionalLedgerEngine] SQLITE_INTEGRITY_CHECK_FAILED: ${String(integrityResult ?? 'no result')}. Existing ledger preserved at ${dbPath}; recovery required.`
+          );
+        }
+        initSchema(candidateDb);
+        this.db = candidateDb;
+      } else if (ledgerFileExists) {
+        // A zero-byte existing file is not a new database; do not overwrite it.
+        throw new Error(`[TransactionalLedgerEngine] EXISTING_LEDGER_EMPTY: ${dbPath}; recovery required.`);
+      } else if (
+        String(process.env.NODE_ENV || '').trim() === 'production' &&
+        process.env.ALLOW_EMPTY_PRODUCTION_LEDGER_BOOTSTRAP !== 'true'
+      ) {
+        throw new Error(
+          `[TransactionalLedgerEngine] PRODUCTION_LEDGER_MISSING: ${dbPath} does not exist. Restore the verified ledger backup before startup. Do not create a replacement empty ledger. Explicit first-time bootstrap requires ALLOW_EMPTY_PRODUCTION_LEDGER_BOOTSTRAP=true.`
+        );
       } else {
+        // A new ledger is permitted only outside production or with explicit first-time provisioning approval.
         this.db = new SQL.Database();
         initSchema(this.db);
       }
 
-      this.initialized = true;
+      // Mark initialized only after the initial durable write has completed.
       this.persistToDisk();
+      this.initialized = true;
       return this.db;
     });
   }
@@ -124,6 +156,7 @@ export class TransactionalLedgerEngine {
     const db = await this.init();
 
     return await LedgerMutex.runLocked(async () => {
+      const preTransactionSnapshot = Buffer.from(db.export());
       const id = entry.id || `entry_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
       const tx_id = entry.tx_id || entry.reference_id || `tx_${id}`;
       const idempotency_key = entry.idempotency_key || entry.reference_id || tx_id;
@@ -209,7 +242,18 @@ export class TransactionalLedgerEngine {
         upsertAccStmt.free();
 
         db.run('COMMIT');
-        this.persistToDisk();
+        try {
+          this.persistToDisk();
+        } catch (persistenceError: any) {
+          // Restore the pre-transaction in-memory database if the durable write fails.
+          const SQL = await initSqlJs();
+          const restoredDb = new SQL.Database(preTransactionSnapshot);
+          db.close();
+          this.db = restoredDb;
+          throw new Error(
+            `LEDGER_PERSISTENCE_FAILED_TRANSACTION_ROLLED_BACK: ${persistenceError?.message || persistenceError}`
+          );
+        }
 
         return {
           success: true,
@@ -286,18 +330,34 @@ export class TransactionalLedgerEngine {
    * Serializes current state to persistent file store.
    */
   private static persistToDisk(): void {
-    if (!this.db) return;
+    if (!this.db) throw new Error('TRANSACTIONAL_LEDGER_NOT_INITIALIZED');
+
+    const dbPath = this.getDbFilePath();
+    const dbDir = path.dirname(dbPath);
+    if (!fs.existsSync(dbDir)) {
+      fs.mkdirSync(dbDir, { recursive: true });
+    }
+
+    const data = this.db.export();
+    const buffer = Buffer.from(data);
+    const tempPath = `${dbPath}.tmp-${process.pid}-${crypto.randomBytes(6).toString('hex')}`;
+
     try {
-      const dbPath = this.getDbFilePath();
-      const dbDir = path.dirname(dbPath);
-      if (!fs.existsSync(dbDir)) {
-        fs.mkdirSync(dbDir, { recursive: true });
+      fs.writeFileSync(tempPath, buffer, { flag: 'wx', mode: 0o600 });
+      const written = fs.readFileSync(tempPath);
+      if (!buffer.equals(written)) {
+        throw new Error('TRANSACTIONAL_LEDGER_WRITE_VERIFICATION_FAILED');
       }
-      const data = this.db.export();
-      const buffer = Buffer.from(data);
-      fs.writeFileSync(dbPath, buffer);
-    } catch (e) {
-      console.warn('[TransactionalLedgerEngine] Persistence write error:', e);
+      fs.renameSync(tempPath, dbPath);
+    } catch (error) {
+      try {
+        if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+      } catch {
+        // Preserve the original ledger; temporary cleanup is best-effort only.
+      }
+      throw new Error(
+        `[TransactionalLedgerEngine] PERSISTENCE_WRITE_FAILED: existing ledger was not replaced. ${error instanceof Error ? error.message : String(error)}`
+      );
     }
   }
 }

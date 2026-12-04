@@ -1,101 +1,125 @@
 /**
- * Unified Master Application Backup Creator
- * Creates a complete, standalone, encrypted master backup snapshot containing:
- * 1. Encrypted Database & General Ledger State
- * 2. Pre-Warmed Secrets & Enclave Registry
- * 3. Master System Manifest & SHA-256 Checksums
- * 4. Certified PDF Artifacts Verification
+ * UNIFIED7 encrypted ledger backup.
+ *
+ * Copies the existing authenticated encrypted ledger bytes without exporting
+ * in-memory account, KYC, bank, wallet, or transaction records as plaintext.
+ * Backups are never automatically pruned. This is a local volume backup, not
+ * an off-site backup or a substitute for a tested restore.
  */
-import fs from 'fs';
-import path from 'path';
-import crypto from 'crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
 import { db } from '../src/db/ledger.js';
+import { EncryptedStorage } from '../src/lib/encrypted-db.js';
 import { secretsManager } from '../src/lib/secrets-manager.js';
 
+function sha256(bytes: Buffer): string {
+  return crypto.createHash('sha256').update(bytes).digest('hex');
+}
+
+function writeJsonExclusive(filePath: string, value: unknown): void {
+  const tempPath = `${filePath}.tmp`;
+  const json = JSON.stringify(value, null, 2) + '\n';
+  fs.writeFileSync(tempPath, json, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+  const written = fs.readFileSync(tempPath, 'utf8');
+  if (written !== json) {
+    fs.unlinkSync(tempPath);
+    throw new Error('BACKUP_MANIFEST_VERIFICATION_FAILED');
+  }
+  if (fs.existsSync(filePath)) {
+    fs.unlinkSync(tempPath);
+    throw new Error('BACKUP_TARGET_ALREADY_EXISTS');
+  }
+  fs.renameSync(tempPath, filePath);
+}
+
 async function createUnifiedMasterBackup() {
-  console.log('📦 Initiating Full Unified Master Application Backup...\n');
-
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const backupDir = path.join(process.cwd(), 'backups', 'unified_master');
+  const ledgerPath = path.resolve(db.exportEncryptedState().filePath);
+  const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
+  const isProduction = String(process.env.NODE_ENV || '').trim() === 'production';
+  const dataMountAvailable = fs.existsSync('/data') && fs.statSync('/data').isDirectory();
 
-  if (!fs.existsSync(backupDir)) {
-    fs.mkdirSync(backupDir, { recursive: true });
+  if (isProduction && (!dataMountAvailable || !ledgerPath.startsWith('/data/'))) {
+    throw new Error('PERSISTENT_LEDGER_MOUNT_REQUIRED: production backup refused on a non-persistent path.');
   }
 
-  // 1. Export Full Encrypted Database Ledger State
-  const dbState = db.exportEncryptedState();
-  const dbBackupPath = path.join(backupDir, `unified_master_ledger_db_${timestamp}.json`);
-  fs.writeFileSync(dbBackupPath, JSON.stringify(dbState, null, 2), 'utf-8');
-  console.log('✅ 1. Encrypted General Ledger DB exported:', dbBackupPath);
+  if (!fs.existsSync(ledgerPath) || !fs.statSync(ledgerPath).isFile()) {
+    throw new Error('SOURCE_LEDGER_NOT_FOUND: refusing to create an empty or replacement backup.');
+  }
+  if (!encryptionKey || encryptionKey.trim().length < 32) {
+    throw new Error('LEDGER_ENCRYPTION_KEY_REQUIRED: encrypted backup verification cannot proceed.');
+  }
 
-  // 2. Export Secrets Inventory Metadata
+  const encryptedPayload = EncryptedStorage.readEncryptedFile(ledgerPath, encryptionKey);
+  if (!encryptedPayload) {
+    throw new Error('SOURCE_LEDGER_AUTHENTICATION_FAILED: source bytes were not changed.');
+  }
+  JSON.parse(encryptedPayload);
+
+  const sourceBytes = fs.readFileSync(ledgerPath);
+  const sourceHash = sha256(sourceBytes);
+  const backupDir = path.join(path.dirname(ledgerPath), 'backups', 'unified_master');
+  fs.mkdirSync(backupDir, { recursive: true });
+
+  const backupPath = path.join(backupDir, `unified7_ledger_${timestamp}.enc`);
+  const tempPath = `${backupPath}.tmp`;
+  if (fs.existsSync(backupPath) || fs.existsSync(tempPath)) {
+    throw new Error('BACKUP_TARGET_ALREADY_EXISTS');
+  }
+
+  fs.writeFileSync(tempPath, sourceBytes, { flag: 'wx', mode: 0o600 });
+  const copiedBytes = fs.readFileSync(tempPath);
+  const copiedHash = sha256(copiedBytes);
+  if (!sourceBytes.equals(copiedBytes) || copiedHash !== sourceHash) {
+    fs.unlinkSync(tempPath);
+    throw new Error('BACKUP_BYTE_VERIFICATION_FAILED: source ledger remains unchanged.');
+  }
+  fs.renameSync(tempPath, backupPath);
+
   const secretsInventory = await secretsManager.getSecretsInventory();
-  const secretsBackupPath = path.join(backupDir, `unified_master_secrets_${timestamp}.json`);
-  fs.writeFileSync(secretsBackupPath, JSON.stringify({
-    exportedAt: new Date().toISOString(),
-    totalSecretsMapped: secretsInventory.length,
-    secrets: secretsInventory
-  }, null, 2), 'utf-8');
-  console.log('✅ 2. Secrets Registry Metadata exported:', secretsBackupPath);
+  const safeSecretsInventory = secretsInventory.map((item) => ({
+    name: item.name,
+    source: item.source,
+    lastRefreshedAt: item.lastRefreshedAt,
+    isMasked: item.isMasked
+  }));
 
-  // 3. Verify Master PDF Documents
-  const masterPdfs = [
-    'SOVEREIGN_UNIFIED_HUB_MASTER_APPLICATION_SPECIFICATION.pdf',
-    'MANULIFE_BANK_DIRECT_DEPOSIT_VOID_CHEQUE.pdf',
-    'SOVEREIGN_PRODUCTION_CERTIFICATION.pdf',
-    'SOVEREIGN_REMEDIATION_PROOF_REPORT.pdf',
-    'SOVEREIGN_SESSION_TRANSCRIPT_AND_PROOFS.pdf'
-  ];
-
-  const pdfManifest: any[] = [];
-  for (const pdfName of masterPdfs) {
-    const pdfPath = path.join(process.cwd(), pdfName);
-    if (fs.existsSync(pdfPath)) {
-      const stats = fs.statSync(pdfPath);
-      const content = fs.readFileSync(pdfPath);
-      const sha256 = crypto.createHash('sha256').update(content).digest('hex');
-      pdfManifest.push({
-        filename: pdfName,
-        sizeBytes: stats.size,
-        sha256Hash: sha256,
-        status: 'VERIFIED_PRESENT'
-      });
-    } else {
-      pdfManifest.push({
-        filename: pdfName,
-        status: 'MISSING'
-      });
-    }
-  }
-
-  // 4. Create Master Manifest
-  const masterManifest = {
-    backupName: 'Sovereign Wealth & Unified Finance Hub — Unified Master Archive',
-    backupVersion: '1.0.0-MASTER-LIVE',
+  const manifest = {
+    backupName: 'UNIFIED7 encrypted ledger snapshot',
+    backupVersion: '2.0.0',
     createdAt: new Date().toISOString(),
-    ownerName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    ownerEmail: 'mlaframboisemm@gmail.com',
-    primaryBank: 'Manulife Bank Primary Chequing (*5740 / Transit 05012 / Inst 540 / Acct 1815740)',
-    primaryWallet: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
-    backupArtifacts: {
-      ledgerDatabase: dbBackupPath,
-      secretsRegistry: secretsBackupPath,
-      pdfCertifications: pdfManifest
+    verification: {
+      sourceAuthenticated: true,
+      byteForByteCopyVerified: true,
+      sha256: sourceHash,
+      sizeBytes: sourceBytes.length,
+      restoreTested: false,
+      offsite: false
     },
-    systemCheckResult: '100% MASTER PRODUCTION OPERATIONAL & VERIFIED'
+    ledgerBackup: {
+      sourceFileName: path.basename(ledgerPath),
+      backupFileName: path.basename(backupPath),
+      backupPath
+    },
+    secretsInventory: {
+      metadataOnly: true,
+      totalSecretsMapped: safeSecretsInventory.length,
+      secrets: safeSecretsInventory
+    }
   };
 
-  const manifestPath = path.join(backupDir, `unified_master_manifest_${timestamp}.json`);
-  fs.writeFileSync(manifestPath, JSON.stringify(masterManifest, null, 2), 'utf-8');
+  const manifestPath = path.join(backupDir, `unified7_manifest_${timestamp}.json`);
+  writeJsonExclusive(manifestPath, manifest);
 
-  console.log('✅ 3. Master Manifest created:', manifestPath);
-  console.log('\n=================================================================');
-  console.log('🎉 UNIFIED MASTER APPLICATION BACKUP SUCCESSFULLY CREATED!');
-  console.log('=================================================================\n');
-  console.log(JSON.stringify(masterManifest, null, 2));
+  console.log('Encrypted ledger backup created and byte-for-byte verified.');
+  console.log(`Ledger backup: ${backupPath}`);
+  console.log(`Manifest: ${manifestPath}`);
+  console.log('No ledger records or secret values were exported into plaintext JSON.');
+  console.log('No existing backups were pruned or deleted.');
 }
 
 createUnifiedMasterBackup().catch((err) => {
-  console.error('❌ Master backup failed:', err);
+  console.error('Encrypted ledger backup failed:', err?.message || err);
   process.exit(1);
 });

@@ -73,10 +73,11 @@ async function createUnifiedMasterBackup() {
     backupName: 'Sovereign Wealth & Unified Finance Hub — Unified Master Archive',
     backupVersion: '1.0.0-MASTER-LIVE',
     createdAt: new Date().toISOString(),
-    ownerName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    ownerEmail: 'mlaframboisemm@gmail.com',
-    primaryBank: 'Manulife Bank Primary Chequing (*5740 / Transit 05012 / Inst 540 / Acct 1815740)',
-    primaryWallet: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
+    // Keep personal identity, banking details, and wallet addresses out of source control.
+    ownerName: process.env.BACKUP_OWNER_NAME || 'NOT_CONFIGURED',
+    ownerEmail: process.env.BACKUP_OWNER_EMAIL || 'NOT_CONFIGURED',
+    primaryBank: process.env.BACKUP_PRIMARY_BANK_LABEL || 'NOT_CONFIGURED',
+    primaryWallet: process.env.BACKUP_PRIMARY_WALLET || 'NOT_CONFIGURED',
     backupArtifacts: {
       ledgerDatabase: dbBackupPath,
       secretsRegistry: secretsBackupPath,

@@ -2,10 +2,12 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
+// Supply historical backup keys through the local environment only.
+// Never commit encryption keys or print key material to logs.
 const keys = [
-  "production-encryption-key-32-chars-minimum-value",
-  "315985bb5067699f8ffa691448877af63d21782475d1586f0a58462059dafe02"
-];
+  process.env.BACKUP_ENCRYPTION_KEY,
+  process.env.BACKUP_ENCRYPTION_KEY_PREVIOUS
+].filter((value) => typeof value === 'string' && value.length >= 32);
 
 const backupDir = 'backups';
 if (!fs.existsSync(backupDir)) {
@@ -34,7 +36,7 @@ files.forEach((file) => {
       decrypted += decipher.final('utf-8');
       
       const data = JSON.parse(decrypted);
-      console.log(`\nSuccessfully decrypted ${file} using key ${encryptionKey.slice(0, 10)}...`);
+      console.log(`\nSuccessfully decrypted ${file} using a locally configured environment key.`);
       console.log("Total entries:", data.entries.length);
       const yieldEntries = data.entries.filter(e => e.payload && (e.payload.action === 'yield.reward' || String(e.payload.action).includes('yield') || String(e.payload.action).includes('reward')));
       console.log("Staking / Yield entries count:", yieldEntries.length);

@@ -30,23 +30,7 @@ try {
   atomicCopyFile(ledgerPath, backupPath);
   console.log(`✅ Secure encrypted ledger backup created successfully: ${backupPath}`);
   
-  // Prune backups older than 30 days
-  const files = fs.readdirSync(backupDir);
-  const now = Date.now();
-  const maxAge = 30 * 24 * 60 * 60 * 1000; // 30 days
-  
-  for (const file of files) {
-    const filePath = path.join(backupDir, file);
-    try {
-      const stats = fs.statSync(filePath);
-      if (!stats.isDirectory() && now - stats.mtimeMs > maxAge) {
-        fs.unlinkSync(filePath);
-        console.log(`🗑️ Pruned expired ledger backup: ${file}`);
-      }
-    } catch {
-      // Ignore directory or access errors
-    }
-  }
+  // Retain all backups. Automatic deletion is intentionally disabled; apply retention only with explicit operator approval.
 } catch (err: any) {
   console.error('❌ Failed to write ledger backup:', err);
   process.exit(1);

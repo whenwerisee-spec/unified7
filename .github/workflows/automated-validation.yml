@@ -35,5 +35,7 @@ jobs:
         run: npm run test:asset-observations
       - name: Production client and server build
         run: npm run build
+      - name: Production ledger storage safety regression suite
+        run: npm run test:ledger-storage-safety
       - name: Verification and security regression suite
         run: npm test

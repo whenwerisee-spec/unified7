@@ -156,11 +156,36 @@ export interface LedgerIntegrityReport {
 
 const configuredDbFilePath = String(process.env.SOVEREIGN_DB_FILE_PATH || '').trim();
 const defaultDbFilePath = path.join(process.cwd(), 'src', 'db', 'database.json');
-const persistentMountAvailable = fs.existsSync('/data') && fs.statSync('/data').isDirectory();
 const configuredPath = configuredDbFilePath ? path.resolve(process.cwd(), configuredDbFilePath) : '';
-// Do not point the active ledger at an unmounted /data directory: on Render Free
-// this may be an ephemeral directory and startup must remain available in standby.
-const DB_FILE_PATH = configuredPath && configuredPath.startsWith('/data/') && persistentMountAvailable
+const isProductionRuntime = String(process.env.NODE_ENV || '').trim() === 'production';
+const configuredPathRequiresPersistentMount = Boolean(configuredPath && configuredPath.startsWith('/data/'));
+const persistentMountAvailable = (() => {
+  try {
+    const mount = fs.statSync('/data');
+    const root = fs.statSync('/');
+    return mount.isDirectory() && mount.dev !== root.dev;
+  } catch {
+    return false;
+  }
+})();
+
+if (isProductionRuntime && !configuredPathRequiresPersistentMount) {
+  throw new Error(
+    'PRODUCTION_LEDGER_PATH_NOT_PERSISTENT: production ledger storage must be configured under the persistent /data mount. ' +
+    'Startup is blocked rather than silently falling back to a project-local or ephemeral database.'
+  );
+}
+
+if (isProductionRuntime && configuredPathRequiresPersistentMount && !persistentMountAvailable) {
+  throw new Error(
+    'PERSISTENT_LEDGER_MOUNT_UNAVAILABLE: production was configured to store the ledger under /data, ' +
+    'but /data is not a separately mounted persistent filesystem. Startup is blocked to prevent silent use of ephemeral storage.'
+  );
+}
+
+// Production must never silently create a new empty ledger when the expected ledger is absent.
+// A first-time production bootstrap requires an explicit, operator-controlled opt-in.
+const DB_FILE_PATH = configuredPathRequiresPersistentMount && persistentMountAvailable
   ? configuredPath
   : defaultDbFilePath;
 const BOOTSTRAP_LOCK_FILE_PATH = path.join(path.dirname(DB_FILE_PATH), 'bootstrap.lock');
@@ -173,7 +198,27 @@ function preserveLegacyLedgerOnPersistentMount() {
   if (!configuredPath || DB_FILE_PATH === defaultDbFilePath || fs.existsSync(DB_FILE_PATH)) return;
   if (!fs.existsSync(defaultDbFilePath)) return;
   const legacyBytes = fs.readFileSync(defaultDbFilePath);
-  if (legacyBytes.length === 0) return;
+  if (legacyBytes.length === 0) {
+    if (process.env.ALLOW_EMPTY_PRODUCTION_LEDGER_BOOTSTRAP === 'true') return;
+    throw new Error('LEGACY_LEDGER_EMPTY: refusing to migrate a zero-byte ledger. Restore the verified financial backup first.');
+  }
+
+  // A tiny empty JSON placeholder must never be mistaken for the user's financial ledger.
+  // Validate the source before copying it to the persistent mount; preserve all original bytes.
+  try {
+    const key = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || '';
+    const plaintext = key ? EncryptedStorage.decrypt(legacyBytes.toString('utf8'), key) : null;
+    const parsed = JSON.parse(plaintext || legacyBytes.toString('utf8'));
+    const recordCollections = ['users', 'wallets', 'transactions', 'auditLogs', 'bankAccounts', 'yieldDestinations'];
+    const hasRecords = recordCollections.some((name) => Array.isArray(parsed?.[name]) && parsed[name].length > 0);
+    if (!hasRecords && process.env.ALLOW_EMPTY_PRODUCTION_LEDGER_BOOTSTRAP !== 'true') {
+      throw new Error('LEGACY_LEDGER_EMPTY: source ledger contains no users, wallets, transactions, audit logs, bank accounts, or yield destinations.');
+    }
+  } catch (error) {
+    if (String((error as Error)?.message || error).includes('LEGACY_LEDGER_EMPTY')) throw error;
+    throw new Error('LEGACY_LEDGER_VALIDATION_FAILED: refusing to migrate an unreadable or unverified legacy ledger. Restore a verified backup before startup.');
+  }
+
   const tempPath = DB_FILE_PATH + '.migration-tmp';
   fs.writeFileSync(tempPath, legacyBytes, { flag: 'wx' });
   const copiedBytes = fs.readFileSync(tempPath);
@@ -248,12 +293,31 @@ class RelationalLedgerDatabase {
 
   // Synchronous load to simplify initialization
   private load() {
+    if (
+      isProductionRuntime &&
+      !fs.existsSync(DB_FILE_PATH) &&
+      process.env.ALLOW_EMPTY_PRODUCTION_LEDGER_BOOTSTRAP !== 'true'
+    ) {
+      throw new Error(
+        'PRODUCTION_LEDGER_MISSING: the configured production ledger does not exist. ' +
+        'Restore the verified ledger backup to the persistent storage mount before startup. ' +
+        'Do not create a replacement empty ledger. An explicit first-time bootstrap requires ALLOW_EMPTY_PRODUCTION_LEDGER_BOOTSTRAP=true.'
+      );
+    }
+
     const dir = path.dirname(DB_FILE_PATH);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
 
-    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
+    const configuredEncryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
+    if (isProductionRuntime && (!configuredEncryptionKey || configuredEncryptionKey.trim().length < 32)) {
+      throw new Error(
+        'PRODUCTION_LEDGER_ENCRYPTION_KEY_MISSING: production ledger access requires a configured encryption key of at least 32 characters. ' +
+        'Startup is blocked instead of using a hard-coded fallback key or writing plaintext financial records.'
+      );
+    }
+    const encryptionKey = configuredEncryptionKey || 'sov_db_enc_key_998822110099887766554433221100';
 
     if (fs.existsSync(DB_FILE_PATH)) {
       let fileContent = '';
@@ -336,6 +400,9 @@ class RelationalLedgerDatabase {
       }
 
       const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
+      if (isProductionRuntime && (!encryptionKey || encryptionKey.trim().length < 32)) {
+        throw new Error('PRODUCTION_LEDGER_ENCRYPTION_KEY_MISSING: refusing to write plaintext financial records.');
+      }
       const jsonState = JSON.stringify(this.state, null, 2);
 
       if (encryptionKey) {

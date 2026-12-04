@@ -12877,61 +12877,12 @@ app.get('/api/plaid/stripe-status', async (req: any, res: any) => {
   });
 });
 
-app.post('/api/stripe/plaid-ach-payment', async (req: any, res: any) => {
-  try {
-    const { amount, currency = 'USD', bankAccountId, description = 'ACH Bank Transfer via Plaid & Stripe' } = req.body || {};
-    const amountNum = parseFloat(amount);
-    if (isNaN(amountNum) || amountNum <= 0) {
-      return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Positive payment amount is required.' });
-    }
-
-    const stripeKey = process.env.STRIPE_SECRET_KEY;
-    const connectedBank = PLAID_STRIPE_CONNECTED_BANKS.find(b => b.stripeBankAccountId === bankAccountId || b.id === bankAccountId) || PLAID_STRIPE_CONNECTED_BANKS[0];
-
-    let paymentIntentId = `pi_plaid_ach_${Date.now()}`;
-    let paymentStatus = 'succeeded';
-
-    if (stripeKey && connectedBank?.stripeCustomerId) {
-      try {
-        const amountCents = Math.round(amountNum * 100);
-        const piRes = await fetch('https://api.stripe.com/v1/payment_intents', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${stripeKey}`,
-            'Content-Type': 'application/x-www-form-urlencoded'
-          },
-          body: new URLSearchParams({
-            amount: amountCents.toString(),
-            currency: currency.toLowerCase(),
-            customer: connectedBank.stripeCustomerId,
-            description,
-            payment_method_types: 'us_bank_account',
-            confirm: 'true',
-            off_session: 'true'
-          }).toString()
-        });
-        const piJson = await piRes.json();
-        if (piJson?.id) {
-          paymentIntentId = piJson.id;
-          paymentStatus = piJson.status || 'succeeded';
-        }
-      } catch (stripeErr: any) {
-        console.warn('[STRIPE PLAID ACH PAYMENT NOTE]', stripeErr?.message);
-      }
-    }
-
-    return res.json({
-      success: true,
-      paymentIntentId,
-      status: paymentStatus,
-      amount: amountNum,
-      currency: currency.toUpperCase(),
-      bankAccount: connectedBank ? `${connectedBank.bankName} (••••${connectedBank.lastFour})` : 'Plaid ACH Linked Bank',
-      message: `ACH Payment of $${amountNum.toFixed(2)} ${currency.toUpperCase()} submitted via Stripe from connected Plaid bank account.`
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'PLAID_ACH_PAYMENT_FAILED', message: err.message || 'ACH payment failed.' });
-  }
+app.post('/api/stripe/plaid-ach-payment', requireAuth, requireMfa, async (_req: any, res: any) => {
+  return res.status(501).json({
+    success: false,
+    error: 'PLAID_ACH_PAYMENT_ADAPTER_NOT_CONFIGURED',
+    message: 'No verified persistent Plaid bank connection and Stripe ACH payment adapter are configured. No payment was submitted or marked successful.'
+  });
 });
 
 app.post('/api/stripe/create-checkout-session', requireAuth, async (req: any, res) => {

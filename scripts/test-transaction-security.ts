@@ -134,6 +134,20 @@ async function main() {
     });
     assert(unauthAudit.status === 401, `Expected unauthenticated trade audit 401, got ${unauthAudit.status}`);
 
+    const plaidProtectedRequests = [
+      fetch(`${base}/api/plaid/create-link-token`, { method: 'POST' }),
+      fetch(`${base}/api/plaid/link`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ public_token: 'fake-public-token' }) }),
+      fetch(`${base}/api/plaid/exchange-public-token`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ public_token: 'fake-public-token' }) }),
+      fetch(`${base}/api/plaid/stripe-connect`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ access_token: 'fake-access-token' }) }),
+      fetch(`${base}/api/plaid/stripe-status`),
+      fetch(`${base}/api/stripe/plaid-ach-payment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount: 1 }) }),
+      fetch(`${base}/api/integrations/initiate-auth`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ appId: 'app-test', credentials: { apiKey: 'fake-key' } }) })
+    ];
+    const plaidProtectedResponses = await Promise.all(plaidProtectedRequests);
+    for (const response of plaidProtectedResponses) {
+      assert(response.status === 401, `Expected unauthenticated Plaid/integration request 401, got ${response.status} for ${response.url}`);
+    }
+
     const email = `tx-test-${Date.now()}@test.local`;
     const password = 'TxSecurityPass2026X';
 

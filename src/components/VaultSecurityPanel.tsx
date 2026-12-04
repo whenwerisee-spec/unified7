@@ -261,7 +261,8 @@ export const VaultSecurityPanel: React.FC = () => {
       let activeSigner: ethers.Wallet | ethers.HDNodeWallet | ethers.Signer | null = null;
 
       if (decryptedSecrets?.mnemonic) {
-        activeSigner = createDeterministicSigner(decryptedSecrets.mnemonic, STANDARD_HD_DERIVATION_PATH);
+        const derivationPath = selectedVault?.derivationPath || STANDARD_HD_DERIVATION_PATH;
+        activeSigner = createDeterministicSigner(decryptedSecrets.mnemonic, derivationPath);
       } else if (decryptedSecrets?.privateKey) {
         activeSigner = createDeterministicSigner(decryptedSecrets.privateKey);
       } else if (typeof window !== 'undefined' && (window as any).ethereum) {
@@ -281,7 +282,7 @@ export const VaultSecurityPanel: React.FC = () => {
 
       const proof = await verifySignerAndAddressSync(activeSigner, selectedVault?.address || PRIMARY_WEB3_AUTHORITY_ADDRESS);
       setSyncProof(proof);
-      if (proof.isChecksumMatch) {
+      if (proof.isValid) {
         setSuccessMessage(`Signer Verified: Key for ${proof.signerAddress} is 100% synchronized with your account authority.`);
       } else {
         setError(`Signer Mismatch: Active signer is ${proof.signerAddress}, but target authority is ${proof.expectedAddress}.`);
@@ -568,6 +569,47 @@ export const VaultSecurityPanel: React.FC = () => {
         </button>
       </div>
 
+      {/* Read-only local vault inventory. This reads metadata only; it never decrypts or exports secrets. */}
+      <section className="p-4 bg-slate-950/70 border border-slate-700 rounded-xl space-y-3" aria-label="Read-only vault inventory">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-white">Local Vault Inventory</h3>
+            <p className="text-xs text-slate-400">Read-only metadata from this browser's encrypted IndexedDB vault. No keys or recovery phrases are accessed.</p>
+          </div>
+          <span className="text-xs font-mono text-slate-300">{vaults.length} record{vaults.length === 1 ? '' : 's'}</span>
+        </div>
+        {vaults.length === 0 ? (
+          <p className="text-xs text-slate-500">No vault metadata records were returned from this browser.</p>
+        ) : (
+          <div className="space-y-2">
+            {vaults.map((vault) => {
+              const addressValid = Boolean(vault.address && ethers.isAddress(vault.address));
+              const pathPresent = Boolean(vault.derivationPath && vault.derivationPath.trim());
+              return (
+                <div key={vault.id} className="rounded-lg border border-slate-800 bg-slate-900/80 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-slate-100">{vault.label || 'Unnamed vault'}</span>
+                    <span className={addressValid ? 'text-[10px] text-emerald-300 border border-emerald-700/60 rounded px-2 py-1' : 'text-[10px] text-amber-300 border border-amber-700/60 rounded px-2 py-1'}>
+                      {addressValid ? 'ADDRESS FORMAT VALID' : 'ADDRESS MISSING / INVALID'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-[11px]">
+                    <div className="text-slate-400">Address: <span className="font-mono text-slate-200 break-all">{vault.address || 'Not recorded'}</span></div>
+                    <div className="text-slate-400">Network / asset: <span className="text-slate-200">{vault.network || 'Unspecified'} / {vault.coinSymbol || 'Unspecified'}</span></div>
+                    <div className="text-slate-400">Derivation path: <span className="font-mono text-slate-200">{vault.derivationPath || 'Not recorded'}</span></div>
+                    <div className="text-slate-400">Encrypted material flags: <span className="text-slate-200">{vault.hasMnemonic ? 'Mnemonic present' : 'No mnemonic flag'}; {vault.hasPrivateKey ? 'Private-key present' : 'No private-key flag'}</span></div>
+                    <div className="text-slate-400">Record ID: <span className="font-mono text-slate-300 break-all">{vault.id}</span></div>
+                    <div className="text-slate-400">Metadata sync: <span className="text-slate-200">{vault.syncStatus || 'Unspecified'} · {vault.isDeterministic ? 'Deterministic flag set' : 'Not marked deterministic'}</span></div>
+                  </div>
+                  {!pathPresent && <p className="text-[11px] text-amber-300">No derivation path is stored; signer reconstruction may fall back to the standard path.</p>}
+                </div>
+              );
+            })}
+          </div>
+        )}
+        <p className="text-[11px] text-slate-500">These fields describe stored metadata only. They do not prove a passphrase works, that a signer matches an address, or that assets are owned or spendable. Use the explicit signer check separately after selecting and unlocking a vault.</p>
+      </section>
+
       {/* Target Authority Address & Deterministic Sync Banner */}
       <div className="p-4 bg-slate-950/80 border border-indigo-500/30 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div className="space-y-1">
@@ -597,11 +639,11 @@ export const VaultSecurityPanel: React.FC = () => {
 
       {/* Cryptographic Sync Proof Result */}
       {syncProof && (
-        <div className={`p-4 bg-slate-950 border ${syncProof.isChecksumMatch ? 'border-emerald-500/40' : 'border-amber-500/40'} rounded-xl space-y-2 text-xs`}>
+        <div className={`p-4 bg-slate-950 border ${syncProof.isValid ? 'border-emerald-500/40' : 'border-amber-500/40'} rounded-xl space-y-2 text-xs`}>
           <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-            <div className={`flex items-center space-x-2 ${syncProof.isChecksumMatch ? 'text-emerald-400' : 'text-amber-400'} font-bold`}>
-              {syncProof.isChecksumMatch ? <CheckCircle2 className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
-              <span>{syncProof.isChecksumMatch ? 'Cryptographic Proof: Signer & Address 100% Synchronized' : 'Cryptographic Verification: Key Belongs to Different Address'}</span>
+            <div className={`flex items-center space-x-2 ${syncProof.isValid ? 'text-emerald-400' : 'text-amber-400'} font-bold`}>
+              {syncProof.isValid ? <CheckCircle2 className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
+              <span>{syncProof.isValid ? 'Signer address and recovered signature match' : 'Signer does not match expected address'}</span>
             </div>
             <span className="text-[10px] text-slate-500 font-mono">secp256k1 verified</span>
           </div>
@@ -610,8 +652,8 @@ export const VaultSecurityPanel: React.FC = () => {
             <div><span className="text-slate-500">Expected Address:</span> {syncProof.expectedAddress}</div>
             <div>
               <span className="text-slate-500">Address Match: </span>
-              <span className={syncProof.isChecksumMatch ? 'text-emerald-400 font-bold' : 'text-amber-400 font-bold'}>
-                {syncProof.isChecksumMatch ? 'VALID (100% MATCH)' : 'MISMATCH (Signer key does not match target)'}
+              <span className={syncProof.isValid ? 'text-emerald-400 font-bold' : 'text-amber-400 font-bold'}>
+                {syncProof.isValid ? 'MATCH' : 'MISMATCH'}
               </span>
             </div>
             <div>

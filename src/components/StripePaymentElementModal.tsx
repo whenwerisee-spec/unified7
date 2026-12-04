@@ -32,7 +32,7 @@ interface StripePaymentElementFormProps {
   paymentIntentId: string;
   amountCad: number;
   amountUsd: number;
-  onSuccess: (paymentIntentId: string) => void;
+  onSuccess: (paymentIntentId: string, verifiedAmountUsd: number) => void;
   onCancel: () => void;
 }
 
@@ -82,22 +82,30 @@ const StripePaymentElementForm: React.FC<StripePaymentElementFormProps> = ({
 
       const confirmedId = paymentIntent?.id || paymentIntentId;
 
-      // Finalize the payment intent on server to update local database and ledger
-      try {
-        const finalizeRes = await fetch(buildApiUrl('/api/stripe/confirm-payment-intent'), {
-          method: 'POST',
-          headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify({ payment_intent_id: confirmedId })
-        });
-        if (!finalizeRes.ok) {
-          console.warn('[STRIPE ELEMENT] Local ledger sync returned status:', finalizeRes.status);
-        }
-      } catch (finalizeErr) {
-        console.warn('[STRIPE ELEMENT] Local ledger sync warning:', finalizeErr);
+      // The server must retrieve the PaymentIntent directly from Stripe and verify
+      // succeeded status, owner, currency, and exact amount before any local credit.
+      const finalizeRes = await fetch(buildApiUrl('/api/stripe/confirm-payment-intent'), {
+        method: 'POST',
+        headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+        credentials: 'include',
+        body: JSON.stringify({ payment_intent_id: confirmedId })
+      });
+      const finalizeData = await finalizeRes.json().catch(() => ({}));
+      const verifiedAmountUsd = Number(finalizeData?.amountUsd);
+      if (
+        !finalizeRes.ok ||
+        finalizeData?.success !== true ||
+        finalizeData?.providerPaymentVerified !== true ||
+        finalizeData?.status !== 'COMPLETED' ||
+        finalizeData?.confirmationId !== confirmedId ||
+        !Number.isFinite(verifiedAmountUsd) ||
+        verifiedAmountUsd <= 0
+      ) {
+        throw new Error(finalizeData?.message || finalizeData?.error || 'Stripe has not provided a verified completed payment. No balance was credited.');
       }
 
       setIsProcessing(false);
-      onSuccess(confirmedId);
+      onSuccess(confirmedId, verifiedAmountUsd);
     } catch (err: any) {
       setErrorMessage(err.message || 'Payment execution failed.');
       setIsProcessing(false);
@@ -346,9 +354,9 @@ export const StripePaymentElementModal: React.FC<StripePaymentElementModalProps>
     }
   };
 
-  const handleSuccess = (confirmedId: string) => {
+  const handleSuccess = (confirmedId: string, verifiedAmountUsd: number) => {
     setPaymentCompleted(true);
-    onPaymentComplete(confirmedId, amountUsd, amountCad);
+    onPaymentComplete(confirmedId, verifiedAmountUsd, amountCad);
   };
 
   return (

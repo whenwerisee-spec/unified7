@@ -4,6 +4,7 @@
  */
 
 import express from 'express';
+import { verifyStripePaymentIntent, verifyStripeCheckoutSession } from './src/lib/stripe-payment-verification.js';
 import { unifiedAssetsRouter } from './api/unified-assets-api.js';
 import compression from 'compression';
 import path from 'path';
@@ -273,87 +274,76 @@ async function finalizeStripeCheckoutSession(params: {
   sessionJson: any;
   expectedUserId?: string;
 }) {
-  const { sessionId, stripeKey, sessionJson, expectedUserId } = params;
+  const { sessionId, sessionJson, expectedUserId } = params;
+  const verified = verifyStripeCheckoutSession(sessionJson, String(expectedUserId || ''));
+  if (!verified.ok || verified.confirmationId !== sessionId || !verified.userId || !verified.amountUsd) {
+    throw Object.assign(new Error(verified.reason || 'Stripe Checkout Session verification failed.'), { code: verified.reason || 'CHECKOUT_VERIFICATION_FAILED' });
+  }
 
   const existingTx = db.execute('SELECT * FROM transactions WHERE id = ?', [sessionId]) as any[];
-  if (existingTx && existingTx.length > 0) {
-    return { success: true, alreadyProcessed: true, amountUsd: Number(existingTx[0].amount) };
-  }
-
-  if (sessionJson.payment_status !== 'paid') {
-    throw Object.assign(new Error('This Stripe transaction has not been marked as paid.'), { code: 'PAYMENT_NOT_PAID' });
-  }
-
-  const userId = String(sessionJson.metadata?.userId || sessionJson.client_reference_id || '').trim();
-  if (!userId) {
-    throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'MISSING_USER_ID' });
-  }
-  if (expectedUserId && userId !== expectedUserId) {
-    throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'FORBIDDEN' });
-  }
-
-  const amountCad = parseFloat(sessionJson.metadata?.amountCad || '0');
-  const amountUsd = parseFloat(sessionJson.metadata?.amountUsd || '0');
-
-  if (amountUsd <= 0) {
-    throw Object.assign(new Error('Session metadata does not contain a valid amount.'), { code: 'INVALID_METADATA_AMOUNT' });
-  }
-
-  const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-  if (wallets && wallets.length > 0) {
-    const currentBalance = Number(wallets[0].balance || 0);
-    const nextBalance = Number((currentBalance + amountUsd).toFixed(2));
-    console.log(`[STRIPE] Finalized checkout session. Credited USD wallet from $${currentBalance.toFixed(2)} to $${nextBalance.toFixed(2)}.`);
-  } else {
-    const publicAddressEth = '0x' + crypto.randomBytes(20).toString('hex');
-    const publicAddressBtc = 'bc1' + crypto.randomBytes(20).toString('hex');
-    db.execute(
-      'INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [`wallet_${crypto.randomUUID()}`, userId, 'USD', Number(amountUsd.toFixed(2)), publicAddressEth, publicAddressBtc, 0, 'live', 0, '']
-    );
-    console.log(`[STRIPE] Finalized checkout session. Created USD wallet with initial credited balance $${Number(amountUsd).toFixed(2)}.`);
-  }
-
-  db.execute(
-    `INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      sessionId,
-      userId,
-      'RECEIVE',
-      'USD',
-      amountUsd,
-      amountUsd,
-      Date.now(),
-      `Stripe Card/Apple Pay Deposit (Session: ${sessionId.substring(0, 15)}...)`,
-      sessionId,
-      'completed',
-      'stripe_gateway',
-      'user_wallet'
-    ]
-  );
-
-  await recordLedgerEntry({
-    type: 'transfer',
-    status: 'executed',
-    payload: {
-      action: 'settlement.deposit',
-      method: 'stripe',
-      amount: amountUsd,
-      currency: 'USD',
-      amountCad: amountCad,
-      bankName: 'Stripe Checkout',
-      userId,
-      referenceNotes: `Stripe Checkout Session deposit: ${sessionId}`
-    },
-    result: {
-      state: 'reconciled',
-      recordedAt: new Date().toISOString(),
-      trackingReferenceId: sessionId,
-      amountDelta: `+$${amountCad.toFixed(2)} CAD`
+  if (existingTx.length > 0) {
+    const existing = existingTx[0];
+    const existingUserId = String(existing.user_id || existing.userId || '');
+    if (existingUserId !== verified.userId) {
+      throw Object.assign(new Error('Existing Checkout Session transaction owner mismatch.'), { code: 'CHECKOUT_EXISTING_OWNER_MISMATCH' });
     }
-  });
+    if (String(existing.status || '').toLowerCase() === 'completed') {
+      return { success: true, alreadyProcessed: true, amountUsd: Number(existing.amount), providerPaymentVerified: true, status: 'COMPLETED', confirmationId: sessionId };
+    }
+    throw Object.assign(new Error('Existing Checkout Session record requires manual reconciliation; no additional credit was applied.'), { code: 'CHECKOUT_EXISTING_RECORD_REQUIRES_RECONCILIATION' });
+  }
 
-  return { success: true, amountUsd };
+  const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [verified.userId, 'USD']) as any[];
+  if (wallets.length !== 1) {
+    throw Object.assign(new Error('A unique existing USD wallet is required. No wallet or address was created.'), { code: 'USD_WALLET_NOT_FOUND_OR_NOT_UNIQUE' });
+  }
+
+  const amountUsd = verified.amountUsd;
+  const currentBalance = Number(wallets[0].balance || 0);
+  if (!Number.isFinite(currentBalance) || currentBalance < 0) {
+    throw Object.assign(new Error('Existing USD wallet balance is invalid. No credit was applied.'), { code: 'USD_WALLET_BALANCE_INVALID' });
+  }
+  const nextBalance = Number((currentBalance + amountUsd).toFixed(2));
+
+  db.beginTransaction();
+  try {
+    db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [nextBalance, verified.userId, 'USD']);
+    db.execute(
+      'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [sessionId, verified.userId, 'RECEIVE', 'USD', amountUsd, amountUsd, Date.now(),
+        `Stripe Checkout Session deposit (${sessionId.substring(0, 15)}...)`, sessionId, 'completed', 'stripe_gateway', 'user_wallet']
+    );
+    db.commit();
+  } catch (error) {
+    try { db.rollback(); } catch (rollbackError) { console.error('[STRIPE CHECKOUT] Rollback failed:', rollbackError); }
+    throw error;
+  }
+
+  try {
+    await recordLedgerEntry({
+      type: 'transfer',
+      status: 'executed',
+      payload: {
+        action: 'settlement.deposit',
+        method: 'stripe',
+        amount: amountUsd,
+        currency: 'USD',
+        amountCad: verified.amountCad || null,
+        userId: verified.userId,
+        referenceNotes: `Stripe Checkout Session deposit: ${sessionId}`
+      },
+      result: {
+        state: 'provider_payment_verified',
+        recordedAt: new Date().toISOString(),
+        trackingReferenceId: sessionId,
+        providerConfirmationId: sessionId
+      }
+    });
+  } catch (ledgerError) {
+    console.warn('[STRIPE CHECKOUT] Provider payment credited; secondary audit record needs reconciliation:', ledgerError);
+  }
+
+  return { success: true, amountUsd, paymentIntentId: sessionId, providerPaymentVerified: true, status: 'COMPLETED', confirmationId: sessionId };
 }
 
 async function finalizeStripePaymentIntent(params: {
@@ -362,91 +352,76 @@ async function finalizeStripePaymentIntent(params: {
   paymentIntentJson: any;
   expectedUserId?: string;
 }) {
-  const { paymentIntentId, stripeKey, paymentIntentJson, expectedUserId } = params;
+  const { paymentIntentId, paymentIntentJson, expectedUserId } = params;
+  const verified = verifyStripePaymentIntent(paymentIntentJson, String(expectedUserId || ''));
+  if (!verified.ok || verified.confirmationId !== paymentIntentId || !verified.userId || !verified.amountUsd) {
+    throw Object.assign(new Error(verified.reason || 'Stripe PaymentIntent verification failed.'), { code: verified.reason || 'PAYMENT_INTENT_VERIFICATION_FAILED' });
+  }
 
   const existingTx = db.execute('SELECT * FROM transactions WHERE id = ?', [paymentIntentId]) as any[];
-  if (existingTx && existingTx.length > 0) {
-    return { success: true, alreadyProcessed: true, amountUsd: Number(existingTx[0].amount) };
-  }
-
-  if (paymentIntentJson.status !== 'succeeded' && paymentIntentJson.status !== 'processing') {
-    throw Object.assign(new Error(`PaymentIntent status is ${paymentIntentJson.status}, expected 'succeeded'.`), { code: 'PAYMENT_NOT_SUCCEEDED' });
-  }
-
-  const userId = String(paymentIntentJson.metadata?.userId || expectedUserId || '').trim();
-  if (!userId) {
-    throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'MISSING_USER_ID' });
-  }
-  if (expectedUserId && userId !== expectedUserId) {
-    throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'FORBIDDEN' });
-  }
-
-  const amountCad = parseFloat(paymentIntentJson.metadata?.amountCad || (paymentIntentJson.amount ? (paymentIntentJson.amount / 100).toString() : '0'));
-  let amountUsd = parseFloat(paymentIntentJson.metadata?.amountUsd || '0');
-  if (amountUsd <= 0 && amountCad > 0) {
-    const activeRate = parseFloat(paymentIntentJson.metadata?.fxRate) || DEFAULT_USD_CAD_RATE;
-    amountUsd = convertCadToUsd(amountCad, activeRate);
-  }
-
-  if (amountUsd <= 0) {
-    amountUsd = Math.max(1, (paymentIntentJson.amount || 100) / 100);
-  }
-
-  const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-  if (wallets && wallets.length > 0) {
-    const currentBalance = Number(wallets[0].balance || 0);
-    const nextBalance = Number((currentBalance + amountUsd).toFixed(2));
-    console.log(`[STRIPE] Finalized PaymentIntent. Credited USD wallet from $${currentBalance.toFixed(2)} to $${nextBalance.toFixed(2)}.`);
-  } else {
-    const publicAddressEth = '0x' + crypto.randomBytes(20).toString('hex');
-    const publicAddressBtc = 'bc1' + crypto.randomBytes(20).toString('hex');
-    db.execute(
-      'INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [`wallet_${crypto.randomUUID()}`, userId, 'USD', Number(amountUsd.toFixed(2)), publicAddressEth, publicAddressBtc, 0, 'live', 0, '']
-    );
-    console.log(`[STRIPE] Finalized PaymentIntent. Created USD wallet with initial credited balance $${Number(amountUsd).toFixed(2)}.`);
-  }
-
-  db.execute(
-    `INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      paymentIntentId,
-      userId,
-      'RECEIVE',
-      'USD',
-      amountUsd,
-      amountUsd,
-      Date.now(),
-      `Stripe Payment Element Deposit (${paymentIntentId.substring(0, 15)}...)`,
-      paymentIntentId,
-      'completed',
-      'stripe_payment_element',
-      'user_wallet'
-    ]
-  );
-
-  await recordLedgerEntry({
-    type: 'transfer',
-    status: 'executed',
-    payload: {
-      action: 'settlement.deposit',
-      method: 'stripe_payment_element',
-      amount: amountUsd,
-      currency: 'USD',
-      amountCad: amountCad,
-      bankName: 'Stripe Payment Element',
-      userId,
-      referenceNotes: `Stripe Payment Element Intent: ${paymentIntentId}`
-    },
-    result: {
-      state: 'reconciled',
-      recordedAt: new Date().toISOString(),
-      trackingReferenceId: paymentIntentId,
-      amountDelta: `+$${amountCad.toFixed(2)} CAD`
+  if (existingTx.length > 0) {
+    const existing = existingTx[0];
+    const existingUserId = String(existing.user_id || existing.userId || '');
+    if (existingUserId !== verified.userId) {
+      throw Object.assign(new Error('Existing PaymentIntent transaction owner mismatch.'), { code: 'PAYMENT_INTENT_EXISTING_OWNER_MISMATCH' });
     }
-  });
+    if (String(existing.status || '').toLowerCase() === 'completed') {
+      return { success: true, alreadyProcessed: true, amountUsd: Number(existing.amount), providerPaymentVerified: true, status: 'COMPLETED', confirmationId: paymentIntentId };
+    }
+    throw Object.assign(new Error('Existing PaymentIntent record requires manual reconciliation; no additional credit was applied.'), { code: 'PAYMENT_INTENT_EXISTING_RECORD_REQUIRES_RECONCILIATION' });
+  }
 
-  return { success: true, amountUsd, paymentIntentId };
+  const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [verified.userId, 'USD']) as any[];
+  if (wallets.length !== 1) {
+    throw Object.assign(new Error('A unique existing USD wallet is required. No wallet or address was created.'), { code: 'USD_WALLET_NOT_FOUND_OR_NOT_UNIQUE' });
+  }
+
+  const amountUsd = verified.amountUsd;
+  const currentBalance = Number(wallets[0].balance || 0);
+  if (!Number.isFinite(currentBalance) || currentBalance < 0) {
+    throw Object.assign(new Error('Existing USD wallet balance is invalid. No credit was applied.'), { code: 'USD_WALLET_BALANCE_INVALID' });
+  }
+  const nextBalance = Number((currentBalance + amountUsd).toFixed(2));
+
+  db.beginTransaction();
+  try {
+    db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [nextBalance, verified.userId, 'USD']);
+    db.execute(
+      'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [paymentIntentId, verified.userId, 'RECEIVE', 'USD', amountUsd, amountUsd, Date.now(),
+        `Stripe Payment Element Deposit (${paymentIntentId.substring(0, 15)}...)`, paymentIntentId, 'completed', 'stripe_payment_element', 'user_wallet']
+    );
+    db.commit();
+  } catch (error) {
+    try { db.rollback(); } catch (rollbackError) { console.error('[STRIPE PAYMENT INTENT] Rollback failed:', rollbackError); }
+    throw error;
+  }
+
+  try {
+    await recordLedgerEntry({
+      type: 'transfer',
+      status: 'executed',
+      payload: {
+        action: 'settlement.deposit',
+        method: 'stripe_payment_element',
+        amount: amountUsd,
+        currency: 'USD',
+        amountCad: verified.amountCad || null,
+        userId: verified.userId,
+        referenceNotes: `Stripe Payment Element Intent: ${paymentIntentId}`
+      },
+      result: {
+        state: 'provider_payment_verified',
+        recordedAt: new Date().toISOString(),
+        trackingReferenceId: paymentIntentId,
+        providerConfirmationId: paymentIntentId
+      }
+    });
+  } catch (ledgerError) {
+    console.warn('[STRIPE PAYMENT INTENT] Provider payment credited; secondary audit record needs reconciliation:', ledgerError);
+  }
+
+  return { success: true, amountUsd, paymentIntentId, providerPaymentVerified: true, status: 'COMPLETED', confirmationId: paymentIntentId };
 }
 
 const CANADIAN_BANK_PORTAL_URLS: Record<string, string> = {

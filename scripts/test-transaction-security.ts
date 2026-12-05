@@ -181,6 +181,48 @@ async function main() {
     const cookie = parseCookie(loginRes.headers.get('set-cookie'));
     assert(Boolean(cookie), 'Expected cb_session cookie');
 
+    // Transaction tracking and status must be authenticated and must not fabricate settlement.
+    const unauthStatus = await fetch(`${base}/api/transactions/status`);
+    assert(unauthStatus.status === 401, `Expected unauthenticated transaction status 401, got ${unauthStatus.status}`);
+
+    const unauthTrack = await fetch(`${base}/api/transactions/track`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ assetSymbol: 'USD', amount: 12 })
+    });
+    assert(unauthTrack.status === 401, `Expected unauthenticated transaction tracking 401, got ${unauthTrack.status}`);
+
+    const trackedRes = await fetch(`${base}/api/transactions/track`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ type: 'SEND', assetSymbol: 'USD', amount: 12, fiatAmount: 12, status: 'completed' })
+    });
+    assert(trackedRes.status === 201, `Expected authenticated tracking 201, got ${trackedRes.status}`);
+    const trackedBody = await trackedRes.json() as any;
+    const trackedId = trackedBody?.transaction?.id;
+    assert(Boolean(trackedId), 'Expected server-generated transaction id');
+    assert(trackedBody.transaction.status === 'pending', 'Client-supplied completed status must be ignored');
+    assert(trackedBody.transaction.confirmations === 0, 'New local tracking record must not claim confirmations');
+
+    const speedUpRes = await fetch(`${base}/api/transactions/speed-up`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ id: trackedId })
+    });
+    assert(speedUpRes.status === 409, `Expected unsupported speed-up 409, got ${speedUpRes.status}`);
+
+    const statusRes = await fetch(`${base}/api/transactions/status?id=${encodeURIComponent(trackedId)}`, {
+      headers: { cookie }
+    });
+    assert(statusRes.status === 200, `Expected authenticated status 200, got ${statusRes.status}`);
+    const statusBody = await statusRes.json() as any;
+    const observed = statusBody.transactions?.[0];
+    assert(observed?.status === 'pending', 'Status polling must not auto-complete pending transactions');
+    assert(observed?.confirmations === 0, 'Status polling must not fabricate block confirmations');
+    assert(observed?.externalSettlementVerified === false, 'Local status must not claim external settlement verification');
+    assert(statusBody.activeSyncState?.mempoolConnected === false, 'Status response must not claim a live mempool connection without a provider');
+
+
     // Route Contract Test: Verify MFA middleware chain blocks withdrawal disbursement
     const downgradeTokenMfa = (token: string, secret: string): string => {
       const [headerPart, payloadPart] = token.split('.');

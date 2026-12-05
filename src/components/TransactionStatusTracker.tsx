@@ -55,9 +55,9 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
     networkHeight: number;
     avgBlockTimeSec: number;
   }>({
-    mempoolConnected: true,
-    networkHeight: 894215,
-    avgBlockTimeSec: 10
+    mempoolConnected: false,
+    networkHeight: 0,
+    avgBlockTimeSec: 0
   });
 
   // Identify active / pending transactions
@@ -118,7 +118,7 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
         }
 
         if (manual && showToast) {
-          showToast(`Mempool & Ledger synchronized • Height #${data.activeSyncState?.networkHeight || 894215}`, 'info');
+          showToast('Local transaction status refreshed. External network confirmation is not verified by this service.', 'info');
         }
       }
     } catch {
@@ -155,10 +155,12 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
         body: JSON.stringify({ id: txId })
       });
       if (res.ok) {
-        if (showToast) {
-          showToast('Priority fee boosted! Transaction accelerated to final confirmation.', 'success');
-        }
+        if (showToast) showToast('Provider accepted the fee acceleration request.', 'success');
         await pollTransactionStatus(false);
+      } else if (res.status === 409) {
+        if (showToast) showToast('Fee acceleration is not configured. Transaction status was not changed.', 'info');
+      } else {
+        if (showToast) showToast('Fee acceleration request failed. Transaction status was not changed.', 'error');
       }
     } catch {
       if (showToast) showToast('Failed to boost transaction fee.', 'error');
@@ -179,7 +181,7 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
             </div>
             <div>
               <div className="flex items-center space-x-2">
-                <h4 className="text-sm font-black text-white">Live Settlement & Mempool Tracker</h4>
+                <h4 className="text-sm font-black text-white">Transaction Status Tracker</h4>
                 <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                   pendingTransactions.length > 0 
                     ? 'bg-amber-500/20 text-amber-300 border-amber-500/30 animate-pulse' 
@@ -187,13 +189,13 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
                 }`}>
                   {pendingTransactions.length > 0 
                     ? `${pendingTransactions.length} Pending In-Flight` 
-                    : 'All Settlements Confirmed'}
+                    : 'No Pending Local Records'}
                 </span>
               </div>
               <p className="text-xs text-slate-400 flex items-center gap-2 mt-0.5 font-mono">
-                <span>Block Height: #{networkSyncState.networkHeight}</span>
+                <span>{networkSyncState.networkHeight > 0 ? `Block Height: #${networkSyncState.networkHeight}` : 'Block Height: unavailable'}</span>
                 <span>•</span>
-                <span>Socket: {pendingTransactions.length > 0 ? 'Real-Time Active (3s)' : 'Idle Sync (15s)'}</span>
+                <span>Network: {networkSyncState.mempoolConnected ? 'Provider connected' : 'External confirmation unavailable'}</span>
                 <span>•</span>
                 <span>Last Polled: {lastPollTime.toLocaleTimeString()}</span>
               </p>
@@ -205,7 +207,7 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
               onClick={() => pollTransactionStatus(true)}
               disabled={isPolling}
               className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 text-xs font-bold rounded-xl border border-slate-700 flex items-center space-x-1.5 transition-all cursor-pointer shadow-sm"
-              title="Poll latest blockchain and clearinghouse status"
+              title="Refresh locally recorded transaction status"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isPolling ? 'animate-spin text-amber-400' : 'text-slate-400'}`} />
               <span>{isPolling ? 'Syncing...' : 'Poll Network'}</span>
@@ -219,10 +221,10 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
                 <Radio className="w-3.5 h-3.5 text-amber-400 animate-pulse" />
-                Live In-Flight Confirmations
+                Pending Local Transaction Records
               </span>
               <span className="text-[11px] text-slate-400 font-mono">
-                Real-time progress updates directly from consensus nodes
+                External network confirmation is not currently connected
               </span>
             </div>
 
@@ -249,7 +251,7 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
                             {tx.type} {tx.amount.toFixed(tx.assetSymbol === 'BTC' ? 8 : 4)} {tx.assetSymbol}
                           </span>
                           <span className="text-[10px] bg-amber-500/20 text-amber-300 font-bold px-2 py-0.5 rounded border border-amber-500/30">
-                            {tx.stageLabel || 'Mempool Broadcasted'}
+                            {tx.stageLabel || 'Awaiting external confirmation'}
                           </span>
                         </div>
                         <p className="text-[11px] text-slate-400 truncate max-w-md font-mono mt-0.5">

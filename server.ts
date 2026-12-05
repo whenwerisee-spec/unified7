@@ -6498,77 +6498,38 @@ app.post('/api/admin/payouts/process-queue', requireAuth, requireMfa, async (req
   }
 });
 
-// GET /api/transactions/status — Real-time transaction polling & confirmation lifecycle
-app.get('/api/transactions/status', async (req: any, res: any) => {
+// GET /api/transactions/status — authenticated, owner-scoped status observations.
+app.get('/api/transactions/status', requireAuth, async (req: any, res: any) => {
   try {
-    const requestedId = req.query.id as string | undefined;
-    const requestedHash = req.query.hash as string | undefined;
+    const requestedId = String(req.query.id || '').trim();
+    const requestedHash = String(req.query.hash || '').trim();
+    const userId = String(req.user?.id || '').trim();
+    if (!userId) return res.status(401).json({ error: 'AUTHENTICATED_IDENTITY_REQUIRED' });
+
+    let query = 'SELECT * FROM transactions WHERE user_id = ? ORDER BY timestamp DESC LIMIT 60';
+    const params: any[] = [userId];
+    if (requestedId) {
+      query = 'SELECT * FROM transactions WHERE user_id = ? AND id = ? ORDER BY timestamp DESC LIMIT 60';
+      params.push(requestedId);
+    } else if (requestedHash) {
+      query = 'SELECT * FROM transactions WHERE user_id = ? AND hash = ? ORDER BY timestamp DESC LIMIT 60';
+      params.push(requestedHash);
+    }
+    const txs = (db.execute(query, params) as any[]) || [];
     const now = Date.now();
 
-    let txs: any[] = [];
-    try {
-      txs = (db.execute('SELECT * FROM transactions ORDER BY timestamp DESC LIMIT 60') as any[]) || [];
-    } catch {
-      txs = [];
-    }
-
-    if (requestedId) {
-      txs = txs.filter((t) => t.id === requestedId);
-    } else if (requestedHash) {
-      txs = txs.filter((t) => t.hash === requestedHash);
-    }
-
     const enriched = txs.map((tx: any) => {
-      const txTimestamp = Number(tx.timestamp || now);
-      const elapsedMs = Math.max(0, now - txTimestamp);
-      const elapsedSec = Math.floor(elapsedMs / 1000);
-      const isPending = tx.status === 'pending' || tx.status === 'processing';
-
-      let stage: 'INITIATED' | 'MEMPOOL_BROADCAST' | 'CONFIRMING' | 'SETTLED' | 'FAILED' = 'SETTLED';
-      let stageLabel = 'Confirmed & Settled on Ledger';
-      let progressPercent = 100;
-      let confirmations = 3;
-      const requiredConfirmations = 3;
-      let estimatedCompletionTime = 0;
-
-      if (tx.status === 'failed') {
-        stage = 'FAILED';
-        stageLabel = 'Transaction Failed / Rejected';
-        progressPercent = 100;
-        confirmations = 0;
-      } else if (isPending) {
-        if (elapsedSec < 15) {
-          stage = 'INITIATED';
-          stageLabel = 'Validating Signatures & Preparing Network Broadcast';
-          progressPercent = Math.min(30, Math.max(15, Math.floor((elapsedSec / 15) * 30)));
-          confirmations = 0;
-          estimatedCompletionTime = Math.max(5, 75 - elapsedSec);
-        } else if (elapsedSec < 45) {
-          stage = 'MEMPOOL_BROADCAST';
-          stageLabel = 'Mempool Broadcasted • Waiting for Block Inclusion';
-          progressPercent = Math.min(65, 30 + Math.floor(((elapsedSec - 15) / 30) * 35));
-          confirmations = 0;
-          estimatedCompletionTime = Math.max(5, 75 - elapsedSec);
-        } else if (elapsedSec < 75) {
-          stage = 'CONFIRMING';
-          const conf = elapsedSec < 60 ? 1 : 2;
-          stageLabel = `Block Confirmations in Progress (${conf}/3)`;
-          progressPercent = Math.min(92, 65 + Math.floor(((elapsedSec - 45) / 30) * 27));
-          confirmations = conf;
-          estimatedCompletionTime = Math.max(5, 75 - elapsedSec);
-        } else {
-          stage = 'SETTLED';
-          stageLabel = 'Block Confirmed (3/3) • Double-Entry Finality Reached';
-          progressPercent = 100;
-          confirmations = 3;
-          estimatedCompletionTime = 0;
-
-          try {
-            db.execute("UPDATE transactions SET status = 'completed' WHERE id = ?", [tx.id]);
-            tx.status = 'completed';
-          } catch {}
-        }
-      }
+      const status = String(tx.status || 'pending').toLowerCase();
+      const isPending = status === 'pending' || status === 'processing';
+      const isFailed = status === 'failed';
+      const isLedgerCompleted = status === 'completed' || status === 'settled';
+      const stage: 'INITIATED' | 'MEMPOOL_BROADCAST' | 'CONFIRMING' | 'SETTLED' | 'FAILED' =
+        isFailed ? 'FAILED' : isLedgerCompleted ? 'SETTLED' : 'INITIATED';
+      const stageLabel = isFailed
+        ? 'Failed according to local transaction record'
+        : isLedgerCompleted
+          ? 'Local ledger marked complete; external settlement not independently verified'
+          : 'Awaiting authenticated provider or network confirmation';
 
       return {
         id: tx.id,
@@ -6576,35 +6537,33 @@ app.get('/api/transactions/status', async (req: any, res: any) => {
         assetSymbol: tx.asset_symbol || tx.assetSymbol,
         amount: Number(tx.amount || 0),
         fiatAmount: Number(tx.fiat_amount || tx.fiatAmount || 0),
-        timestamp: txTimestamp,
+        timestamp: Number(tx.timestamp || now),
         details: tx.details,
-        hash: tx.hash,
-        status: tx.status || 'completed',
+        hash: tx.hash || null,
+        status,
         ledgerDebit: tx.ledger_debit || tx.ledgerDebit,
         ledgerCredit: tx.ledger_credit || tx.ledgerCredit,
         stage,
         stageLabel,
-        progressPercent,
-        confirmations,
-        requiredConfirmations,
-        estimatedCompletionTime,
-        lastPolledAt: now,
-        elapsedSec
+        progressPercent: isLedgerCompleted || isFailed ? 100 : 0,
+        confirmations: 0,
+        requiredConfirmations: 3,
+        estimatedCompletionTime: null,
+        externalSettlementVerified: false,
+        lastPolledAt: now
       };
     });
-
-    const pendingCount = enriched.filter((t) => t.status === 'pending' || t.status === 'processing').length;
 
     return res.json({
       success: true,
       timestamp: now,
       transactions: enriched,
-      pendingCount,
+      pendingCount: enriched.filter((tx) => tx.status === 'pending' || tx.status === 'processing').length,
       activeSyncState: {
-        mempoolConnected: true,
-        networkHeight: 894215,
-        avgBlockTimeSec: 10,
-        syncProtocol: 'Double-Entry WebSocket/RPC'
+        mempoolConnected: false,
+        networkHeight: null,
+        avgBlockTimeSec: null,
+        syncProtocol: 'STATUS_ONLY_NO_EXTERNAL_PROVIDER_CONFIRMATION'
       }
     });
   } catch (err: any) {
@@ -6612,58 +6571,50 @@ app.get('/api/transactions/status', async (req: any, res: any) => {
   }
 });
 
-// POST /api/transactions/track — Explicitly register a transaction for real-time tracking
-app.post('/api/transactions/track', async (req: any, res: any) => {
+// POST /api/transactions/track — authenticated registration; does not assert broadcast or settlement.
+app.post('/api/transactions/track', requireAuth, async (req: any, res: any) => {
   try {
-    const { id, type, assetSymbol, amount, fiatAmount, details, hash, status = 'pending', ledgerDebit, ledgerCredit } = req.body;
-    if (!assetSymbol || typeof amount !== 'number') {
-      return res.status(400).json({ error: 'INVALID_TRANSACTION_PAYLOAD', message: 'assetSymbol and amount are required.' });
-    }
-    const txId = id || `tx-${Date.now()}`;
-    const timestamp = Date.now();
-    const txHash = hash || `0x${Math.random().toString(16).substring(2, 14)}${Date.now().toString(16)}`;
+    const { type, assetSymbol, amount, fiatAmount, details, hash, ledgerDebit, ledgerCredit } = req.body || {};
+    const userId = String(req.user?.id || '').trim();
+    const normalizedAmount = Number(amount);
+    const normalizedFiatAmount = fiatAmount === undefined ? 0 : Number(fiatAmount);
+    const normalizedSymbol = String(assetSymbol || '').trim().toUpperCase();
+    const allowedTypes = new Set(['BUY', 'SELL', 'CONVERT', 'EARN', 'SEND', 'RECEIVE', 'WISE_WITHDRAWAL']);
+    const normalizedType = String(type || 'SEND').trim().toUpperCase();
 
+    if (!userId) return res.status(401).json({ error: 'AUTHENTICATED_IDENTITY_REQUIRED' });
+    if (!normalizedSymbol || normalizedSymbol.length > 24 ||
+        !Number.isFinite(normalizedAmount) || normalizedAmount <= 0 ||
+        !Number.isFinite(normalizedFiatAmount) || normalizedFiatAmount < 0 ||
+        !allowedTypes.has(normalizedType)) {
+      return res.status(400).json({ error: 'INVALID_TRANSACTION_PAYLOAD', message: 'A supported type, asset symbol, positive finite amount, and non-negative finite fiat amount are required.' });
+    }
+
+    const txId = `tx-${crypto.randomUUID()}`;
+    const timestamp = Date.now();
+    const txHash = typeof hash === 'string' && hash.trim() ? hash.trim().slice(0, 256) : null;
     try {
       db.execute(
         'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          txId,
-          req.user?.id || 'usr-default',
-          type || 'SEND',
-          assetSymbol,
-          amount,
-          fiatAmount || 0,
-          timestamp,
-          details || `Tracked ${type} ${assetSymbol}`,
-          txHash,
-          status,
-          ledgerDebit || 'Asset Account',
-          ledgerCredit || 'Settlement Account'
-        ]
+        [txId, userId, normalizedType, normalizedSymbol, normalizedAmount, normalizedFiatAmount, timestamp,
+          String(details || `Tracked ${normalizedType} ${normalizedSymbol}`).slice(0, 500),
+          txHash, 'pending', String(ledgerDebit || 'Asset Account').slice(0, 120),
+          String(ledgerCredit || 'Settlement Account').slice(0, 120)]
       );
-    } catch (e: any) {
-      console.warn('[TRANSACTION_TRACK] DB insert note:', e?.message);
+    } catch (dbError: any) {
+      console.error('[TRANSACTION_TRACK] Persistent registration failed:', dbError?.message || String(dbError));
+      return res.status(503).json({ error: 'TRANSACTION_REGISTRATION_UNAVAILABLE', message: 'The transaction could not be persisted; no tracking success is being reported.' });
     }
 
-    return res.json({
+    return res.status(201).json({
       success: true,
       transaction: {
-        id: txId,
-        type: type || 'SEND',
-        assetSymbol,
-        amount,
-        fiatAmount: fiatAmount || 0,
-        timestamp,
-        details: details || `Tracked ${type} ${assetSymbol}`,
-        hash: txHash,
-        status,
-        stage: 'INITIATED',
-        stageLabel: 'Validating Signatures & Preparing Network Broadcast',
-        progressPercent: 20,
-        confirmations: 0,
-        requiredConfirmations: 3,
-        estimatedCompletionTime: 60,
-        lastPolledAt: timestamp
+        id: txId, type: normalizedType, assetSymbol: normalizedSymbol, amount: normalizedAmount,
+        fiatAmount: normalizedFiatAmount, timestamp, details: String(details || `Tracked ${normalizedType} ${normalizedSymbol}`),
+        hash: txHash, status: 'pending', stage: 'INITIATED',
+        stageLabel: 'Registered locally; external broadcast and confirmation not verified',
+        progressPercent: 0, confirmations: 0, requiredConfirmations: 3,
+        estimatedCompletionTime: null, externalSettlementVerified: false, lastPolledAt: timestamp
       }
     });
   } catch (err: any) {
@@ -6671,26 +6622,14 @@ app.post('/api/transactions/track', async (req: any, res: any) => {
   }
 });
 
-// POST /api/transactions/speed-up — Boost fee and accelerate settlement
-app.post('/api/transactions/speed-up', async (req: any, res: any) => {
-  try {
-    const { id } = req.body;
-    if (!id) return res.status(400).json({ error: 'ID_REQUIRED', message: 'Transaction id is required.' });
-
-    try {
-      db.execute("UPDATE transactions SET status = 'completed' WHERE id = ?", [id]);
-    } catch {}
-
-    return res.json({
-      success: true,
-      id,
-      status: 'completed',
-      message: 'Transaction priority fee boosted. Accelerated to final settlement.',
-      timestamp: Date.now()
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'SPEED_UP_ERROR', message: err?.message });
-  }
+// Fee acceleration is intentionally unavailable until a real provider replacement transaction
+// and its acknowledgement can be verified. It must never mark a local record as settled.
+app.post('/api/transactions/speed-up', requireAuth, async (_req: any, res: any) => {
+  return res.status(409).json({
+    success: false,
+    error: 'SPEED_UP_NOT_CONFIGURED',
+    message: 'Fee acceleration is unavailable: no authenticated provider replacement flow is configured. Transaction status was not changed.'
+  });
 });
 
 app.get('/api/transactions/spendability', requireAuth, requireMfa, async (req: any, res) => {

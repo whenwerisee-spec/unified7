@@ -4,35 +4,55 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
+    inputs:
+      deploy_production:
+        description: "Deploy the validated main-branch commit to the production Render service"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deploy-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  test-and-deploy:
+  validate-and-deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout Source Code
         uses: actions/checkout@v4
 
-      - name: Setup Node.js Environment
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: 'npm'
+          node-version: 22
+          cache: npm
 
       - name: Install Project Dependencies
         run: npm ci
 
-      - name: Run Code Linter & Integrity Checks
+      - name: TypeScript validation
         run: npm run lint
 
-      - name: Compile Wise Dashboard Applet
-        run: npm run compile_applet
+      - name: Production build
+        run: npm run build
 
-      - name: Execute Cryptographic & Ledger Test Suite
+      - name: Cryptographic and ledger security tests
         run: npm test
 
-      # If all previous steps PASS, trigger Render to pull the fresh image
-      - name: Trigger Render Zero-Downtime Live Deploy
+      - name: Trigger Render production deployment
+        if: github.event_name == 'workflow_dispatch' && inputs.deploy_production == true
+        env:
+          RENDER_DEPLOY_HOOK_KEY: ${{ secrets.RENDER_DEPLOY_HOOK_KEY }}
         run: |
-          echo "🚀 Initiating production deployment for srv-dandh86gekts738k9tpg..."
-          curl --fail --show-error --silent --max-time 30 -X POST "https://api.render.com/deploy/srv-dandh86gekts738k9tpg?key=${{ secrets.RENDER_DEPLOY_HOOK_KEY }}"
+          test -n "$RENDER_DEPLOY_HOOK_KEY"
+          curl --fail --show-error --silent --max-time 30 \
+            -X POST \
+            "https://api.render.com/deploy/srv-dandh86gekts738k9tpg?key=$RENDER_DEPLOY_HOOK_KEY"

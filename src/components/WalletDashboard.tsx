@@ -4,10 +4,11 @@ import { usePortfolioStore } from '../store/portfolio-store';
 import { SendMoveAssetsPanel } from './SendMoveAssetsPanel';
 import { WormholeL2BridgePanel } from './WormholeL2BridgePanel';
 import { LiveMarketPortfolioTable } from './LiveMarketPortfolioTable';
+import UnifiedAssetInventoryPanel from './UnifiedAssetInventoryPanel';
 
 export const WalletDashboard: React.FC = () => {
   // 1. Initialize real-time background balance & spot price oracle loop
-  const { refetchNow } = useLivePortfolioSync(25000);
+  const { refetchNow, assetSnapshot } = useLivePortfolioSync(25000);
 
   const totalNetWorth = usePortfolioStore((state) => state.totalNetWorthFiat);
   const activeBridges = usePortfolioStore((state) => state.inFlightBridges);
@@ -31,6 +32,8 @@ export const WalletDashboard: React.FC = () => {
 
       {/* Live Market Table */}
       <LiveMarketPortfolioTable />
+
+      <UnifiedAssetInventoryPanel snapshot={assetSnapshot} compact />
 
       {/* Interactive Transfer & Interoperability Panels */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

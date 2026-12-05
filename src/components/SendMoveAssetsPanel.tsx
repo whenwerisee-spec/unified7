@@ -20,11 +20,35 @@ export const SendMoveAssetsPanel: React.FC<SendMoveAssetsPanelProps> = ({ refetc
 
   const currentEthBalance = balances['ETH'] ? parseFloat(balances['ETH'].balanceFormatted) : 0;
 
-  // Gas-Buffered Max Calculations: Leaves 0.005 ETH for gas
-  const handleSetMax = () => {
-    const gasBuffer = 0.005;
-    const maxSendable = Math.max(0, currentEthBalance - gasBuffer);
-    setSendAmount(maxSendable > 0 ? maxSendable.toFixed(4) : '0');
+  // Calculate MAX from the connected signer’s live chain balance and fee quote.
+  const handleSetMax = async () => {
+    setErrorMessage(null);
+    try {
+      if (typeof window === 'undefined' || !(window as any).ethereum) {
+        throw new Error('Connect an EIP-1193 wallet before calculating the live maximum.');
+      }
+      const provider = new ethers.BrowserProvider((window as any).ethereum);
+      const signer = await provider.getSigner();
+      const signerAddress = await signer.getAddress();
+      const network = await provider.getNetwork();
+      if (network.chainId !== 1n) throw new Error('Switch to Ethereum Mainnet to calculate the ETH maximum.');
+      if (activeAddresses.connectedWallet && signerAddress.toLowerCase() !== activeAddresses.connectedWallet.toLowerCase()) {
+        throw new Error('The connected signer does not match the wallet selected in UNIFIED7.');
+      }
+      const [balance, feeData, estimatedGas] = await Promise.all([
+        provider.getBalance(signerAddress),
+        provider.getFeeData(),
+        provider.estimateGas({ from: signerAddress, to: signerAddress, value: 0n })
+      ]);
+      const feePerGas = feeData.maxFeePerGas ?? feeData.gasPrice;
+      if (feePerGas === null) throw new Error('Network fee data is unavailable.');
+      const gasLimit = (estimatedGas * 120n + 99n) / 100n;
+      const feeReserve = gasLimit * feePerGas;
+      const maxWei = balance > feeReserve ? balance - feeReserve : 0n;
+      setSendAmount(ethers.formatEther(maxWei));
+    } catch (error: any) {
+      setErrorMessage(error?.message || 'Could not calculate a live maximum.');
+    }
   };
 
   const handleExecuteSend = async (e: React.FormEvent) => {
@@ -40,11 +64,6 @@ export const SendMoveAssetsPanel: React.FC<SendMoveAssetsPanelProps> = ({ refetc
     const numAmount = parseFloat(sendAmount);
     if (isNaN(numAmount) || numAmount <= 0) {
       setErrorMessage('Please enter a valid transfer amount greater than 0.');
-      return;
-    }
-
-    if (numAmount > currentEthBalance) {
-      setErrorMessage(`Insufficient funds. Your available ETH balance is ${currentEthBalance} ETH.`);
       return;
     }
 
@@ -74,7 +93,7 @@ export const SendMoveAssetsPanel: React.FC<SendMoveAssetsPanelProps> = ({ refetc
           </div>
         </div>
         <div className="text-right text-xs">
-          <span className="text-slate-400">Available ETH: </span>
+          <span className="text-slate-400">Displayed ETH: </span>
           <span className="font-mono font-bold text-emerald-400">{currentEthBalance.toFixed(4)} ETH</span>
         </div>
       </div>
@@ -113,7 +132,7 @@ export const SendMoveAssetsPanel: React.FC<SendMoveAssetsPanelProps> = ({ refetc
               onClick={handleSetMax}
               className="text-[11px] px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-indigo-300 font-mono border border-slate-700"
             >
-              MAX (with 0.005 buffer)
+              MAX (live balance less estimated gas)
             </button>
           </div>
           <div className="relative">

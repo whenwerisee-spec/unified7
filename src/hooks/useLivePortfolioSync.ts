@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback } from 'react';
+import { useEffect, useRef, useCallback, useState } from 'react';
 import { ethers } from 'ethers';
 import { usePortfolioStore } from '../store/portfolio-store';
 
@@ -10,7 +10,7 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
   const syncBalances = usePortfolioStore((state) => state.syncBalances);
   const setSyncing = usePortfolioStore((state) => state.setSyncing);
   const activeAddresses = usePortfolioStore((state) => state.activeAddresses);
-  const rawHoldings = usePortfolioStore((state) => state.rawHoldings);
+  const [assetSnapshot, setAssetSnapshot] = useState<any>(null);
   const bootFromLocalDiskCache = usePortfolioStore((state) => state.bootFromLocalDiskCache);
   
   const timerRef = useRef<NodeJS.Timeout | null>(null);
@@ -20,63 +20,56 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
     bootFromLocalDiskCache();
   }, [bootFromLocalDiskCache]);
 
-  const fetchLiveBalances = useCallback(async () => {
-    if (typeof window === 'undefined' || !(window as any).ethereum) {
-      return;
-    }
-
+  const fetchUnifiedAssetSnapshot = useCallback(async () => {
     try {
-      setSyncing(true);
-      const provider = new ethers.BrowserProvider((window as any).ethereum);
-
-      const targetAddress = activeAddresses.connectedWallet || activeAddresses.selectedVault || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e';
-      if (targetAddress && ethers.isAddress(targetAddress)) {
-        const bal = await provider.getBalance(targetAddress);
-        const ethFormatted = parseFloat(ethers.formatEther(bal));
-
-        const ERC20_ABI = [
-          'function balanceOf(address account) view returns (uint256)',
-          'function decimals() view returns (uint8)'
-        ];
-
-        const tokensToSync = [
-          { symbol: 'USDC', address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48' },
-          { symbol: 'USDF', address: '0x32F7159c940E20D5aD0C92233f001716962A562B' }, // USDF Placeholder
-          { symbol: 'XAUT', address: '0x68749665e9333944b33c378e9060000000000000' } // XAUT Placeholder
-        ];
-
-        const tokenResults: Record<string, { amount: number; depositAddress: string }> = {
-          ETH: {
-            amount: ethFormatted,
-            depositAddress: targetAddress
-          }
-        };
-
-        for (const token of tokensToSync) {
-          try {
-            const contract = new ethers.Contract(token.address, ERC20_ABI, provider);
-            const [balance, decimals] = await Promise.all([
-              contract.balanceOf(targetAddress),
-              contract.decimals()
-            ]);
-            tokenResults[token.symbol] = {
-              amount: parseFloat(ethers.formatUnits(balance, decimals)),
-              depositAddress: targetAddress
-            };
-          } catch (e) {
-            // Silently skip if token contract check fails
-          }
-        }
-
-        // Sync into unified store
-        syncBalances(tokenResults);
+      const response = await fetch('/api/assets/unified', {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' }
+      });
+      if (!response.ok) {
+        setAssetSnapshot(null);
+        return;
       }
+      const payload = await response.json();
+      setAssetSnapshot(payload?.success ? payload : null);
+    } catch (error) {
+      console.warn('[UNIFIED-ASSET-SYNC] Authenticated inventory refresh unavailable:', error);
+      setAssetSnapshot(null);
+    }
+  }, []);
+
+  const fetchLiveBalances = useCallback(async () => {
+    setSyncing(true);
+    try {
+      await fetchUnifiedAssetSnapshot();
+      if (typeof window === 'undefined' || !(window as any).ethereum) return;
+
+      const provider = new ethers.BrowserProvider((window as any).ethereum);
+      const accounts = await provider.send('eth_accounts', []) as string[];
+      const selectedAddress = activeAddresses.connectedWallet || accounts[0] || '';
+      if (!selectedAddress || !ethers.isAddress(selectedAddress)) return;
+      if (accounts.length > 0 && !accounts.some((account) => account.toLowerCase() === selectedAddress.toLowerCase())) {
+        console.warn('[PORTFOLIO-SYNC] Selected wallet is not present in the connected provider account list.');
+        return;
+      }
+
+      // Only publish the native balance read from the currently connected provider.
+      // Token inventory is supplied by the authenticated multi-chain snapshot API;
+      // no placeholder token contracts or fallback treasury addresses are used here.
+      const balance = await provider.getBalance(selectedAddress);
+      syncBalances({
+        ETH: {
+          amount: Number(ethers.formatEther(balance)),
+          depositAddress: selectedAddress
+        }
+      });
     } catch (err) {
-      console.warn('Silent live portfolio balance sync skip:', err);
+      console.warn('[PORTFOLIO-SYNC] Live balance refresh skipped:', err);
     } finally {
       setSyncing(false);
     }
-  }, [activeAddresses.connectedWallet, activeAddresses.selectedVault, setSyncing, syncBalances]);
+  }, [activeAddresses.connectedWallet, fetchUnifiedAssetSnapshot, setSyncing, syncBalances]);
 
   useEffect(() => {
     fetchLiveBalances();
@@ -88,6 +81,7 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
   }, [fetchLiveBalances, pollIntervalMs]);
 
   return {
-    refetchNow: fetchLiveBalances
+    refetchNow: fetchLiveBalances,
+    assetSnapshot
   };
 }

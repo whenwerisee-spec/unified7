@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { LIVE_GATEWAYS_TELEMETRY, ActiveConnectionTelemetry } from '../lib/live-connection-logger';
+import { ActiveConnectionTelemetry } from '../lib/live-connection-logger';
 import { Network, ShieldCheck, RefreshCw, CheckCircle2, Zap, Landmark, CreditCard, Activity, Cpu, Lock, Search, Filter, Server, Database, Clock, HardDrive, Terminal } from 'lucide-react';
 
 interface ConnectionsTelemetryHubProps {
@@ -7,7 +7,7 @@ interface ConnectionsTelemetryHubProps {
 }
 
 export default function ConnectionsTelemetryHub({ showToast }: ConnectionsTelemetryHubProps) {
-  const [telemetryList, setTelemetryList] = useState<ActiveConnectionTelemetry[]>(LIVE_GATEWAYS_TELEMETRY);
+  const [telemetryList, setTelemetryList] = useState<ActiveConnectionTelemetry[]>([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [searchFilter, setSearchFilter] = useState('');
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('ALL');
@@ -28,27 +28,24 @@ export default function ConnectionsTelemetryHub({ showToast }: ConnectionsTeleme
         const data = await res.json();
         if (data.success && Array.isArray(data.telemetry)) {
           setTelemetryList(data.telemetry);
-          showToast('Live backend connectivity & health checks audited successfully!', 'success');
+          showToast('Backend telemetry loaded from server evidence.', 'success');
         } else {
-          fallbackLocalAudit();
+          markBackendUnavailable();
         }
       } else {
-        fallbackLocalAudit();
+        markBackendUnavailable();
       }
     } catch {
-      fallbackLocalAudit();
+      markBackendUnavailable();
     } finally {
       setIsRefreshing(false);
     }
   };
 
-  const fallbackLocalAudit = () => {
-    setTelemetryList(LIVE_GATEWAYS_TELEMETRY.map(g => ({
-      ...g,
-      latencyMs: Math.floor(2 + Math.random() * 12),
-      lastHeartbeat: new Date().toISOString()
-    })));
-    showToast('Audited all 17 live gateways via non-mutating health probes!', 'info');
+  const markBackendUnavailable = () => {
+    // A failed backend request must never be converted into synthetic health evidence.
+    setTelemetryList([]);
+    showToast('Backend connectivity audit unavailable. No provider health is asserted.', 'error');
   };
 
   useEffect(() => {
@@ -78,7 +75,7 @@ export default function ConnectionsTelemetryHub({ showToast }: ConnectionsTeleme
                 Live Connections & Telemetry Center
               </span>
               <span className="px-3 py-1 bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded-full text-xs font-bold uppercase">
-                {telemetryList.length} Gateways Active
+                {telemetryList.length} Provider Records
               </span>
             </div>
 
@@ -86,7 +83,7 @@ export default function ConnectionsTelemetryHub({ showToast }: ConnectionsTeleme
               Central Production Operations & Telemetry Center
             </h1>
             <p className="text-slate-300 text-xs sm:text-sm max-w-2xl leading-relaxed">
-              Real-time, non-mutating authenticated health probes auditing Manulife Bank (*5740), Royal Bank of Canada wire clearing (`ROYCCAT2`), Wise API, Interac autodeposit webhooks, Web3 EVM & Bitcoin RPC nodes, and Google/Apple Wallet push provisioning.
+              Provider states are shown only when returned by the authenticated backend audit. An unavailable audit is not treated as a successful connection.
             </p>
           </div>
 
@@ -200,8 +197,8 @@ export default function ConnectionsTelemetryHub({ showToast }: ConnectionsTeleme
             </p>
 
             <div className="pt-2 border-t border-slate-800 flex items-center justify-between text-[10px] font-mono text-slate-400">
-              <span>Latency: <strong className="text-emerald-400">{gate.latencyMs || 2}ms</strong></span>
-              <span>Heartbeat: {new Date(gate.lastHeartbeat || Date.now()).toLocaleTimeString()}</span>
+              <span>Latency: <strong className="text-emerald-400">{Number.isFinite(gate.latencyMs) ? `${gate.latencyMs}ms` : 'not measured'}</strong></span>
+              <span>Heartbeat: {(gate.lastHeartbeat ? new Date(gate.lastHeartbeat).toLocaleTimeString() : 'not recorded')}</span>
             </div>
           </div>
         ))}

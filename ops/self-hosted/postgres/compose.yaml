@@ -1,0 +1,34 @@
+name: unified7-local-db
+services:
+  postgres:
+    image: postgres:17
+    container_name: unified7-local-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-unified7}
+      POSTGRES_USER: ${POSTGRES_USER:-unified7_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "${HOST_BIND_ADDRESS:-127.0.0.1}:${HOST_BIND_PORT:-55432}:5432"
+    volumes:
+      - unified7_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-unified7_admin} -d ${POSTGRES_DB:-unified7}"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    networks:
+      - db_private
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  unified7_pgdata:
+    name: unified7_local_postgres_data
+
+networks:
+  db_private:
+    name: unified7_local_db_network
+    internal: false

@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "project": "Sovereign Wealth & Unified Finance Hub (UNIFIED7)",
+  "source": "autosort-file-organizer ZIP, reviewed 2026-11-29",
+  "defaults": {
+    "enabled": false,
+    "signingAllowed": false,
+    "financialWriteAccess": false,
+    "requiresPrincipalAuthorization": true
+  },
+  "agents": [
+    {
+      "id": "infrastructure-agent",
+      "role": "Multi-cloud provisioning plans and drift detection",
+      "access": "infrastructure-metadata",
+      "capabilities": [
+        "drift_check",
+        "iac_plan_generate",
+        "cost_estimate"
+      ]
+    },
+    {
+      "id": "operations-agent",
+      "role": "Worker heartbeats, leases and queue monitoring",
+      "access": "operations-control-plane",
+      "capabilities": [
+        "worker_health_audit",
+        "queue_checkpoint_check"
+      ]
+    },
+    {
+      "id": "integration-agent",
+      "role": "Provider adapter discovery and OAuth/webhook verification",
+      "access": "integration-metadata",
+      "capabilities": [
+        "provider_discovery",
+        "secret_presence_check",
+        "webhook_health"
+      ]
+    },
+    {
+      "id": "wallet-agent",
+      "role": "Read-only multi-chain address and balance observation",
+      "access": "read-only-wallet-observation",
+      "capabilities": [
+        "wallet_metadata_read",
+        "rpc_health_observe"
+      ]
+    },
+    {
+      "id": "storage-agent",
+      "role": "AutoSort vault integrity and canonical directory verification",
+      "access": "vault-metadata",
+      "capabilities": [
+        "vault_manifest_verify",
+        "directory_boundary_check"
+      ]
+    },
+    {
+      "id": "recovery-agent",
+      "role": "Snapshot verification and non-destructive restore readiness",
+      "access": "backup-metadata",
+      "capabilities": [
+        "snapshot_manifest_audit",
+        "restore_readiness_check"
+      ]
+    },
+    {
+      "id": "security-agent",
+      "role": "Secret hygiene, boundary isolation and TLS audit",
+      "access": "security-metadata",
+      "capabilities": [
+        "boundary_audit",
+        "secret_hygiene_scan",
+        "tls_policy_check"
+      ]
+    }
+  ],
+  "constraints": [
+    "No agent may read or export secret values.",
+    "No agent may sign, broadcast, trade, transfer, withdraw, or mutate financial records.",
+    "Wallet agent is observation-only; imported addresses remain unverified until independently verified.",
+    "All financial writes remain behind existing UNIFIED7 authorization and ledger controls.",
+    "Agent jobs must be idempotent, auditable, retry-bounded, and isolated from financial settlement state.",
+    "Never interpret a queued, accepted, or locally generated event as external bank settlement confirmation."
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "policy": "UNIFIED7 principal-state preservation",
+  "effective": "2026-11-29",
+  "rules": [
+    {
+      "id": "PRESERVE-001",
+      "rule": "Do not reset, recreate, migrate, truncate, or replace production ledger or wallet databases as part of an agent or AutoSort integration."
+    },
+    {
+      "id": "PRESERVE-002",
+      "rule": "Do not rotate, replace, reveal, copy, or delete existing production credentials or secret-manager entries."
+    },
+    {
+      "id": "PRESERVE-003",
+      "rule": "Do not change principal identity, KYC state, account ownership, wallet addresses, or authorization locks."
+    },
+    {
+      "id": "PRESERVE-004",
+      "rule": "All imported archive databases and WAL files must be inspected and recovered in an isolated copy before any use."
+    },
+    {
+      "id": "PRESERVE-005",
+      "rule": "External settlement status requires independently verifiable provider or bank evidence; local workflow transitions are not settlement proof."
+    },
+    {
+      "id": "PRESERVE-006",
+      "rule": "Agent capabilities default to disabled and read-only. Principal approval is required before privileged actions."
+    },
+    {
+      "id": "PRESERVE-007",
+      "rule": "Deployments must be additive, reviewable, and rollback-capable; no production configuration replacement."
+    }
+  ]
+}

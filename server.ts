@@ -2247,6 +2247,50 @@ app.get('/api/health', (req, res) => {
   res.status(200).json({ status: 'ok', time: new Date().toISOString() });
 });
 
+/**
+ * Process liveness probe. This endpoint answers only whether the HTTP process
+ * is serving requests; it deliberately does not depend on optional providers,
+ * wallet credentials, email, or settlement configuration.
+ */
+app.get('/api/healthz', (_req, res) => {
+  res.status(200).json({
+    status: 'alive',
+    service: 'unified7',
+    time: new Date().toISOString()
+  });
+});
+
+/**
+ * Operational readiness is reported separately from process liveness.
+ * Missing optional integrations must not make the web server appear stopped.
+ * Money-moving routes continue to enforce their own provider, identity,
+ * MFA, ledger-integrity, and external-proof requirements.
+ */
+app.get('/api/runtime-readiness', async (_req, res) => {
+  try {
+    const readiness = await buildRuntimeReadinessReport(process.env);
+    res.status(200).json({
+      status: readiness.isReady ? 'ready' : 'standby',
+      process: 'alive',
+      isReady: readiness.isReady,
+      missingConfig: readiness.missingConfig,
+      checks: readiness.checks,
+      moneyMovingOperations: 'enforced_by_individual_route_guards',
+      time: new Date().toISOString()
+    });
+  } catch (_error) {
+    res.status(200).json({
+      status: 'standby',
+      process: 'alive',
+      isReady: false,
+      missingConfig: ['READINESS_CHECK_UNAVAILABLE'],
+      checks: [],
+      moneyMovingOperations: 'enforced_by_individual_route_guards',
+      time: new Date().toISOString()
+    });
+  }
+});
+
 // ============================================================================
 // SOVEREIGN SHADOW LAYERS: JURISDICTIONAL FAILOVER & PRIVATE RPC
 // ============================================================================

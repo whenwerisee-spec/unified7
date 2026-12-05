@@ -517,6 +517,69 @@ export default function BlockchainWalletComponent({
     }
   };
 
+  // Silent reconnect on page load: eth_accounts never opens a permission prompt.
+  // If the user previously authorized this site, restore the public account and watch registration.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const win = window as any;
+    const provider = win.ethereum;
+    if (!provider?.request) return;
+    let disposed = false;
+    const restoreAccount = async () => {
+      try {
+        const accounts = await provider.request({ method: 'eth_accounts' });
+        if (disposed || !Array.isArray(accounts) || !accounts.length || !ethers.isAddress(accounts[0])) return;
+        const account = accounts[0];
+        setBrowserWalletAccount(account);
+        setIsBrowserWalletConnected(true);
+        setWalletAddress(account);
+        onAddressChange?.(account);
+        try {
+          const chainHex = await provider.request({ method: 'eth_chainId' });
+          const chainId = Number.parseInt(String(chainHex), 16);
+          const matchingNetwork = SUPPORTED_NETWORKS.find((network) => network.chainId === chainId);
+          if (matchingNetwork) { setSelectedNetwork(matchingNetwork); setActiveRpc(matchingNetwork.rpcUrl); }
+        } catch { /* account restoration can succeed without chain metadata */ }
+        try {
+          const sessionToken = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
+          await fetch('/api/assets/wallet-addresses', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(sessionToken ? { Authorization: 'Bearer ' + sessionToken } : {}) },
+            credentials: 'include', cache: 'no-store',
+            body: JSON.stringify({ addresses: [{ chain: 'ethereum', address: account }] })
+          });
+        } catch { /* registry sync is best-effort */ }
+      } catch { /* no previously authorized account; do not prompt */ }
+    };
+    const handleAccountsChanged = (accounts: string[]) => {
+      if (!accounts?.length) {
+        setBrowserWalletAccount(null);
+        setIsBrowserWalletConnected(false);
+        if (!clientPrivateKey) setWalletAddress(defaultAddress);
+        return;
+      }
+      if (ethers.isAddress(accounts[0])) {
+        setBrowserWalletAccount(accounts[0]);
+        setIsBrowserWalletConnected(true);
+        setWalletAddress(accounts[0]);
+        onAddressChange?.(accounts[0]);
+      }
+    };
+    const handleChainChanged = (chainHex: string) => {
+      const chainId = Number.parseInt(String(chainHex), 16);
+      const network = SUPPORTED_NETWORKS.find((item) => item.chainId === chainId);
+      if (network) { setSelectedNetwork(network); setActiveRpc(network.rpcUrl); }
+    };
+    void restoreAccount();
+    provider.on?.('accountsChanged', handleAccountsChanged);
+    provider.on?.('chainChanged', handleChainChanged);
+    return () => {
+      disposed = true;
+      provider.removeListener?.('accountsChanged', handleAccountsChanged);
+      provider.removeListener?.('chainChanged', handleChainChanged);
+    };
+  }, [defaultAddress, clientPrivateKey, onAddressChange]);
+
   // Generate a brand new local Web3 Wallet Key pair
   const handleGenerateNewKeypair = () => {
     try {

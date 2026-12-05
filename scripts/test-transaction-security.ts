@@ -134,6 +134,48 @@ async function main() {
     });
     assert(unauthAudit.status === 401, `Expected unauthenticated trade audit 401, got ${unauthAudit.status}`);
 
+    const unauthCredentialRead = await fetch(`${base}/api/integrations/credentials`);
+    assert(unauthCredentialRead.status === 401, `Expected unauthenticated credential read 401, got ${unauthCredentialRead.status}`);
+
+    const unauthCredentialWrite = await fetch(`${base}/api/integrations/credentials`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ wiseApiToken: 'attacker-supplied-token', plaidSecret: 'attacker-supplied-secret' })
+    });
+    assert(unauthCredentialWrite.status === 401, `Expected unauthenticated credential write 401, got ${unauthCredentialWrite.status}`);
+
+    const unauthWiseTest = await fetch(`${base}/api/integrations/test-wise`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ wiseApiToken: 'test' })
+    });
+    assert(unauthWiseTest.status === 401, `Expected unauthenticated Wise test 401, got ${unauthWiseTest.status}`);
+
+    const unauthPlaidTest = await fetch(`${base}/api/integrations/test-plaid`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plaidClientId: 'test', plaidSecret: 'test' })
+    });
+    assert(unauthPlaidTest.status === 401, `Expected unauthenticated Plaid test 401, got ${unauthPlaidTest.status}`);
+
+    const unauthSshKeyRead = await fetch(`${base}/api/github/ssh-keys`);
+    assert(unauthSshKeyRead.status === 401, `Expected unauthenticated SSH key read 401, got ${unauthSshKeyRead.status}`);
+
+    const unauthSshKeyGenerate = await fetch(`${base}/api/github/ssh-keys/generate`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: 'unauthorized' })
+    });
+    assert(unauthSshKeyGenerate.status === 401, `Expected unauthenticated SSH key generation 401, got ${unauthSshKeyGenerate.status}`);
+
+    const unauthGitHubConfig = await fetch(`${base}/api/github/config`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ owner: 'attacker', repo: 'repo' })
+    });
+    assert(unauthGitHubConfig.status === 401, `Expected unauthenticated GitHub config update 401, got ${unauthGitHubConfig.status}`);
+
+    const resetAttempt = await fetch(`${base}/api/auth/reset-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'unverified-reset@test.local', password: 'AttackerChosenPass2026!' })
+    });
+    assert(resetAttempt.status === 501, `Expected password reset to fail closed with 501, got ${resetAttempt.status}`);
+    const resetBody = await resetAttempt.json() as any;
+    assert(resetBody.error === 'PASSWORD_RESET_NOT_CONFIGURED', 'Password reset must require a verified recovery-token workflow');
+
     const email = `tx-test-${Date.now()}@test.local`;
     const password = 'TxSecurityPass2026X';
 

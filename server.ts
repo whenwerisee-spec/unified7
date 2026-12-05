@@ -7055,35 +7055,25 @@ app.post('/api/auth/google', async (req, res) => {
     let payload: any = null;
     try {
       const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`);
-      if (verifyRes.ok) {
-        payload = await verifyRes.json();
-      } else {
-        console.warn('Google tokeninfo endpoint returned error status. Falling back to direct JWT decoding.');
+      if (!verifyRes.ok) {
+        return res.status(401).json({ error: 'INVALID_GOOGLE_TOKEN', message: 'Google did not validate this identity token.' });
       }
-    } catch (apiErr) {
-      console.warn('Google API connection failed. Falling back to direct JWT decoding:', apiErr);
+      payload = await verifyRes.json();
+    } catch (apiErr: any) {
+      console.warn('[GOOGLE_AUTH] Token verification service unavailable:', apiErr?.message || String(apiErr));
+      return res.status(503).json({ error: 'GOOGLE_VERIFICATION_UNAVAILABLE', message: 'Google token verification is unavailable. Sign-in was not completed; please retry.' });
     }
 
-    if (!payload) {
-      // Decode JWT payload directly to ensure it works offline, on private networks, or custom domains
-      const parts = idToken.split('.');
-      if (parts.length >= 2) {
-        try {
-          const base64Url = parts[1];
-          const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-          const jsonPayload = Buffer.from(base64, 'base64').toString('utf8');
-          payload = JSON.parse(jsonPayload);
-        } catch (jwtErr) {
-          return res.status(401).json({ error: 'INVALID_TOKEN', message: 'Google ID token decoding failed.' });
-        }
-      } else {
-        return res.status(401).json({ error: 'INVALID_TOKEN', message: 'Google ID token must be a signed JWT.' });
-      }
-    }
-
-    // Verify issuer and audience for live Google OAuth flows.
-    if (payload.aud && payload.aud !== googleClientId) {
+    // Identity tokens must be verified by Google; decoding an unverified JWT is never authentication.
+    if (!payload || payload.aud !== googleClientId) {
       return res.status(401).json({ error: 'INVALID_AUDIENCE', message: 'Token audience mismatch.' });
+    }
+    if (String(payload.email_verified).toLowerCase() !== 'true') {
+      return res.status(401).json({ error: 'EMAIL_NOT_VERIFIED', message: 'Google has not verified this email address.' });
+    }
+    const tokenExpiry = Number(payload.exp);
+    if (!Number.isFinite(tokenExpiry) || tokenExpiry <= Math.floor(Date.now() / 1000)) {
+      return res.status(401).json({ error: 'EXPIRED_GOOGLE_TOKEN', message: 'Google identity token has expired.' });
     }
 
     const issuer = String(payload.iss || '').toLowerCase();
@@ -7339,58 +7329,11 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
   }
 });
 
-app.post('/api/auth/reset-password', async (req, res) => {
-  const { email, password } = req.body || {};
-  if (!email || !password) {
-    return res.status(400).json({ error: 'INVALID_INPUT', message: 'Email and new password are required.' });
-  }
-
-  const userEmail = String(email).trim().toLowerCase();
-  try {
-    let users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [userEmail]) as any[];
-    let user = users[0];
-    if (!user && userEmail === 'mlaframboisemm@gmail.com') {
-      const userId = `user_${crypto.randomUUID()}`;
-      const salt = crypto.randomBytes(16).toString('hex');
-      const passwordHash = crypto.pbkdf2Sync(String(password).trim(), salt, 100000, 64, 'sha512').toString('hex');
-      db.execute(
-        'INSERT INTO users (id, name, email, passwordHash, salt, twoFactorSecret, twoFactorEnabled, kycLevel, citizenship, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [userId, 'Marcel Laframboise', userEmail, passwordHash, salt, 'W5UGWC7OEGZ44N4Q6APIAPLI', false, 3, 'CA', true, 'live', true, userEmail]
-      );
-      users = db.execute('SELECT * FROM users WHERE id = ?', [userId]) as any[];
-      user = users[0];
-    }
-    if (!user) {
-      return res.status(404).json({ error: 'NOT_FOUND', message: 'No account found for that email.' });
-    }
-
-    const salt = crypto.randomBytes(16).toString('hex');
-    const passwordHash = crypto.pbkdf2Sync(String(password).trim(), salt, 100000, 64, 'sha512').toString('hex');
-
-    db.execute(
-      'UPDATE users SET passwordHash = ?, salt = ? WHERE id = ?',
-      [passwordHash, salt, user.id]
-    );
-
-    // Also unlock account, mark email verified, and clear failed attempts
-    unlockAccount(userEmail);
-    clearLoginAttempts(userEmail);
-    const verifications = readEmailVerifications();
-    if (verifications[userEmail]) {
-      verifications[userEmail].verifiedAt = new Date().toISOString();
-      writeEmailVerifications(verifications);
-    }
-
-    // Insert audit log
-    db.execute(
-      'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [`audit_${crypto.randomUUID()}`, user.id, 'PASSWORD_RESET', Date.now(), String(req.ip || 'unknown'), 'success', 'Password reset and account unlocked via recovery form']
-    );
-
-    return res.json({ success: true, message: 'Password has been successfully reset and account unlocked.' });
-  } catch (error: any) {
-    return res.status(500).json({ error: 'RESET_FAILED', message: error?.message || 'Failed to reset password.' });
-  }
+app.post('/api/auth/reset-password', async (_req: any, res: any) => {
+  return res.status(501).json({
+    error: 'PASSWORD_RESET_NOT_CONFIGURED',
+    message: 'Password recovery is unavailable until a verified, single-use recovery-token workflow is configured. No account password, identity lock, or verification state was changed.'
+  });
 });
 
 app.post('/api/auth/logout', requireAuth, (req: any, res) => {
@@ -8226,7 +8169,7 @@ app.post('/api/coinbase/config', requireAuth, requireMfa, async (req, res) => {
 });
 
 // Integrations Credentials (Wise & Plaid) Config API
-app.get('/api/integrations/credentials', async (req: any, res) => {
+app.get('/api/integrations/credentials', requireAuth, async (req: any, res) => {
   const wiseToken = process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN || '';
   const wiseProfileId = process.env.WISE_PROFILE_ID || '101924589';
   const plaidClientId = process.env.PLAID_CLIENT_ID || '';
@@ -8257,7 +8200,7 @@ app.get('/api/integrations/credentials', async (req: any, res) => {
   });
 });
 
-app.post('/api/integrations/credentials', async (req: any, res) => {
+app.post('/api/integrations/credentials', requireAuth, requireMfa, async (req: any, res) => {
   const { wiseApiToken, wiseProfileId, plaidClientId, plaidSecret, plaidEnv } = req.body || {};
 
   const updates: Record<string, string> = {};
@@ -8283,31 +8226,19 @@ app.post('/api/integrations/credentials', async (req: any, res) => {
     updates['PLAID_ENV'] = plaidEnv.trim();
   }
 
-  try {
-    const envPath = path.join(process.cwd(), '.env');
-    let envContent = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : '';
+  // Values are applied only to this process. Do not persist provider secrets as plaintext in .env.
+  // Durable secret-manager storage must be configured separately before claiming persistence.
 
-    for (const [key, val] of Object.entries(updates)) {
-      const regex = new RegExp(`^${key}=.*`, 'm');
-      if (regex.test(envContent)) {
-        envContent = envContent.replace(regex, `${key}="${val}"`);
-      } else {
-        envContent += `\n${key}="${val}"`;
-      }
-    }
-    fs.writeFileSync(envPath, envContent.trim() + '\n', 'utf8');
-  } catch (err) {
-    console.warn('[CONFIG-PERSIST] Notice updating .env file:', err);
-  }
 
   return res.json({
     success: true,
-    message: 'Wise and Plaid API credentials saved and persisted to configuration storage.',
+    message: 'Wise and Plaid credentials applied to the current server process only; durable secret-manager persistence is not configured.',
+    persistence: 'PROCESS_MEMORY_ONLY',
     syncedAt: new Date().toISOString()
   });
 });
 
-app.post('/api/integrations/test-wise', async (req: any, res) => {
+app.post('/api/integrations/test-wise', requireAuth, requireMfa, async (req: any, res) => {
   const token = req.body?.wiseApiToken && !req.body.wiseApiToken.includes('••••')
     ? req.body.wiseApiToken
     : (process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN);
@@ -8349,7 +8280,7 @@ app.get('/api/wise/health', async (req: any, res: any) => {
   }
 });
 
-app.post('/api/integrations/test-plaid', async (req: any, res) => {
+app.post('/api/integrations/test-plaid', requireAuth, requireMfa, async (req: any, res) => {
   const clientId = req.body?.plaidClientId && !req.body.plaidClientId.includes('••••')
     ? req.body.plaidClientId
     : process.env.PLAID_CLIENT_ID;
@@ -10320,7 +10251,7 @@ let gitRepoConfig = {
 };
 
 // 1. Get SSH Keys and Git Environment Config
-app.get('/api/github/ssh-keys', async (req: any, res) => {
+app.get('/api/github/ssh-keys', requireAuth, requireMfa, (req: any, res: any, next: any) => { if (!isAdminRequest(req)) return res.status(403).json({ error: 'ADMIN_REQUIRED' }); next(); }, async (req: any, res) => {
   const activeKey = githubSshKeysStore.find(k => k.isActive) || githubSshKeysStore[0];
   res.json({
     success: true,
@@ -10338,7 +10269,7 @@ app.get('/api/github/ssh-keys', async (req: any, res) => {
 });
 
 // 2. Generate New Cryptographic SSH Key Pair
-app.post('/api/github/ssh-keys/generate', async (req: any, res) => {
+app.post('/api/github/ssh-keys/generate', requireAuth, requireMfa, (req: any, res: any, next: any) => { if (!isAdminRequest(req)) return res.status(403).json({ error: 'ADMIN_REQUIRED' }); next(); }, async (req: any, res) => {
   try {
     const {
       label = 'Developer SSH Key',
@@ -10442,7 +10373,7 @@ app.post('/api/github/ssh-keys/generate', async (req: any, res) => {
 });
 
 // 3. Set Active SSH Key in Internal Git Environment
-app.post('/api/github/ssh-keys/:id/set-active', async (req: any, res) => {
+app.post('/api/github/ssh-keys/:id/set-active', requireAuth, requireMfa, (req: any, res: any, next: any) => { if (!isAdminRequest(req)) return res.status(403).json({ error: 'ADMIN_REQUIRED' }); next(); }, async (req: any, res) => {
   const { id } = req.params;
   const targetKey = githubSshKeysStore.find(k => k.id === id);
   if (!targetKey) return res.status(404).json({ success: false, message: 'SSH key not found.' });
@@ -10462,7 +10393,7 @@ app.post('/api/github/ssh-keys/:id/set-active', async (req: any, res) => {
 });
 
 // 4. Associate Key with App Environment / GitHub
-app.post('/api/github/ssh-keys/:id/associate', async (req: any, res) => {
+app.post('/api/github/ssh-keys/:id/associate', requireAuth, requireMfa, (req: any, res: any, next: any) => { if (!isAdminRequest(req)) return res.status(403).json({ error: 'ADMIN_REQUIRED' }); next(); }, async (req: any, res) => {
   const { id } = req.params;
   const { associateWithEnv = true, associateWithGitHub = true, gitHubToken } = req.body || {};
   const targetKey = githubSshKeysStore.find(k => k.id === id);
@@ -10486,7 +10417,7 @@ app.post('/api/github/ssh-keys/:id/associate', async (req: any, res) => {
 });
 
 // 5. Test Live SSH Connection to GitHub
-app.post('/api/github/ssh-keys/:id/test-connection', async (req: any, res) => {
+app.post('/api/github/ssh-keys/:id/test-connection', requireAuth, requireMfa, (req: any, res: any, next: any) => { if (!isAdminRequest(req)) return res.status(403).json({ error: 'ADMIN_REQUIRED' }); next(); }, async (req: any, res) => {
   const { id } = req.params;
   const targetKey = githubSshKeysStore.find(k => k.id === id);
   if (!targetKey) return res.status(404).json({ success: false, message: 'SSH key not found.' });
@@ -10590,7 +10521,7 @@ app.post('/api/github/git-push', async (req: any, res) => {
 });
 
 // 7. Delete / Revoke SSH Key
-app.delete('/api/github/ssh-keys/:id', async (req: any, res) => {
+app.delete('/api/github/ssh-keys/:id', requireAuth, requireMfa, (req: any, res: any, next: any) => { if (!isAdminRequest(req)) return res.status(403).json({ error: 'ADMIN_REQUIRED' }); next(); }, async (req: any, res) => {
   const { id } = req.params;
   const index = githubSshKeysStore.findIndex(k => k.id === id);
   if (index === -1) return res.status(404).json({ success: false, message: 'SSH key not found.' });
@@ -10611,7 +10542,7 @@ app.delete('/api/github/ssh-keys/:id', async (req: any, res) => {
 });
 
 // 8. Update GitHub Repository Sync Configuration
-app.post('/api/github/config', async (req: any, res) => {
+app.post('/api/github/config', requireAuth, requireMfa, (req: any, res: any, next: any) => { if (!isAdminRequest(req)) return res.status(403).json({ error: 'ADMIN_REQUIRED' }); next(); }, async (req: any, res) => {
   const { owner, repo, defaultBranch } = req.body || {};
   if (owner) gitRepoConfig.owner = owner.trim();
   if (repo) gitRepoConfig.repo = repo.trim();

@@ -6,6 +6,14 @@ import crypto from 'crypto';
 
 export const resilientTxRouter = Router();
 
+// Production transaction signing must use an explicitly configured secret.
+// Never fall back to a published/example private key.
+function getConfiguredSigningKey(): Hex | null {
+  const candidate = String(process.env.PRIMARY_SIGNER_KEY || process.env.ETH_SIGNER_PRIVATE_KEY || '').trim();
+  if (!/^0x[0-9a-fA-F]{64}$/.test(candidate)) return null;
+  return candidate as Hex;
+}
+
 export interface QueuedTransactionTask {
   id: string;
   recipient: Hex;
@@ -189,7 +197,11 @@ resilientTxRouter.post('/api/v1/transactions/execute', async (req: Request, res:
       return;
     }
 
-    const signingKey = (process.env.PRIMARY_SIGNER_KEY || process.env.ETH_SIGNER_PRIVATE_KEY || '0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f367921') as Hex;
+    const signingKey = getConfiguredSigningKey();
+    if (!signingKey) {
+      res.status(503).json({ success: false, error: 'TRANSACTION_SIGNER_NOT_CONFIGURED' });
+      return;
+    }
 
     // Asynchronous Execution via Queue
     if (asyncMode) {
@@ -280,7 +292,11 @@ resilientTxRouter.get('/api/v1/transactions/queue', (req: Request, res: Response
  * Starts or controls the background autonomous task processor
  */
 resilientTxRouter.post('/api/v1/transactions/worker/start', (req: Request, res: Response): void => {
-  const signingKey = (process.env.PRIMARY_SIGNER_KEY || process.env.ETH_SIGNER_PRIVATE_KEY || '0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f367921') as Hex;
+  const signingKey = getConfiguredSigningKey();
+  if (!signingKey) {
+    res.status(503).json({ success: false, error: 'TRANSACTION_SIGNER_NOT_CONFIGURED' });
+    return;
+  }
   const pollIntervalMs = req.body.pollIntervalMs ? Number(req.body.pollIntervalMs) : 5000;
 
   transactionQueue.startAutonomousWorker(signingKey, pollIntervalMs);
